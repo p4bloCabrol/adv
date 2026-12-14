@@ -19,7 +19,7 @@
 
 ## Official APIs only (D-12)
 
-- API docs are FastAPI's generated OpenAPI (`/docs`, `/redoc`, exported to `docs/api/openapi.json`). Never hand-write endpoint docs.
+- API docs are FastAPI's generated OpenAPI (`/docs`, `/redoc`, exported to `docs/api/openapi.json`). Never hand-write endpoint docs. Never disable `/docs` or `/redoc` (`docs_url=None`), not even in production: the web app and the README link to them.
 - The agent uses LangChain v1's `create_agent` with `@tool` tools and `response_format`. No `AgentExecutor`, `initialize_agent` or `create_react_agent`. Check the current LangChain docs (the LangChain docs MCP) before writing agent code.
 
 ## Commands

@@ -1,0 +1,24 @@
+# Secretos
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Node
+node_modules/
+web/dist/
+
+# Datos generados
+datos/*.db
+datos/*.db-*
+
+# Editor / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

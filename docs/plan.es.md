@@ -1,0 +1,254 @@
+# ¿A dónde vamos? — Plan de implementación y decisiones
+
+14 dic 2026 · Pablo Cabrol · [English version](plan.en.md)
+
+> Este documento manda. Si algo del código contradice una decisión, se para y se pregunta. Este documento y `plan.en.md` se mantienen iguales: cualquier cambio va a los dos en el mismo commit.
+
+## Reglas de trabajo para Claude Code
+
+- Este documento manda. Si algo del código contradice una decisión, se para y se pregunta.
+- Una etapa por vez, en orden. Cada etapa en su rama, que sale de `dev`, y su PR contra `dev`; al terminarla, frenar y esperar la revisión de Pablo. A `main` solo se llega con un release (D-11).
+- Antes de introducir una librería, una fuente de datos o un cambio de arquitectura que no esté en este documento, escribir la decisión en `docs/decisiones/` con el formato de abajo y pedir el visto bueno.
+- Ningún criterio de terminado se da por cumplido sin correr el comando que lo prueba y mostrar la salida.
+- Nada de claves en el repo: todo por variables de entorno, con `.env.example` documentado.
+- No guardar reseñas ni datos de Google más allá del `place_id`.
+- Respetar `robots.txt` y los términos de cada sitio que se rastrea, con una pasada por día como máximo.
+- Código y nombres en español para el dominio (`Plan`, `Paso`, `Evento`); en inglés lo que es del framework.
+
+## Objetivo y alcance
+
+La prueba de concepto es un proyecto para mostrar habilidades de ingeniería de IA, no un negocio a validar. Si después resulta útil para alguien, mejor; pero cada decisión se toma pensando en qué demuestra.
+
+Qué tiene que hacer: a partir de un pedido en lenguaje natural ("sábado a la tarde, 2 adultos y 2 chicos, poca plata"), devolver hasta 3 planes de salida en Paraná y Santa Fe. Cada plan tiene de 1 a 3 paradas y está ordenado por el riesgo de clavarse.
+
+### Dentro del alcance
+
+- Dos ciudades: Paraná y Santa Fe.
+- Dos fuentes de eventos rastreadas (una por ciudad) y Google Places para los lugares.
+- Un agente con LangChain que arma planes con salida estructurada.
+- Una web app instalable en el celular que muestra los planes como tarjetas.
+- Un registro de "¿cómo les fue?" que el agente consulta la próxima vez.
+- Pruebas medibles de la extracción de eventos y del agente.
+
+### Fuera del alcance
+
+- App nativa, reservas, pagos, cuentas de usuario y publicidad.
+- Monetización: queda abierta y no condiciona el diseño.
+- Otras ciudades o más de dos fuentes de eventos.
+
+**Origen:** la idea viene de 2019 ("¿Dónde vamos?", preincubación de iupicode). La intuición de entonces, ordenar la oferta según la intención del usuario, se mantiene; lo que cambia es que hoy un modelo entiende esa intención sin tres preguntas fijas.
+
+## Arquitectura
+
+Hay dos caminos separados: la carga de eventos corre sola una vez por día, y el agente responde cada pedido leyendo lo que ya está en SQLite.
+
+```
+Carga diaria (fuera de línea)
+  agenda Paraná ─┐
+                 ├─> rastreador ─> HTML crudo ─> extracción LLM (Evento) ─> dedupe ─> SQLite
+  agenda Santa Fe┘
+
+Por pedido
+  web (PWA) ─> POST /chat (SSE) ─> agente (create_agent)
+                                     ├─ buscar_eventos   ─> SQLite
+                                     ├─ buscar_lugares   ─> Google Places (solo place_id guardado)
+                                     └─ historial_salidas / registrar_salida ─> SQLite
+                                   <─ Recomendacion (esquema) ─> tarjetas de plan
+```
+
+Estructura del repo `adonde-vamos`:
+
+| Carpeta | Qué contiene |
+|---|---|
+| `ingesta/` | Rastreador por fuente, extracción de eventos con LLM, eliminación de duplicados. Se corre a mano o una vez por día |
+| `agente/` | `create_agent`, herramientas y esquemas de salida (Pydantic) |
+| `api/` | FastAPI: `POST /chat` con SSE, `POST /salidas/{id}/resultado`, `GET /historial` |
+| `web/` | React + Vite, instalable en el celular, tarjetas de planes según el diseño de Claude Design |
+| `datos/` | Base SQLite: eventos, sesiones, salidas y resultados |
+| `evals/` | Casos de prueba de la extracción y del agente, con su script |
+| `docs/decisiones/` | Un archivo por decisión, con el formato de la sección de decisiones |
+
+## Diseño de la PoC
+
+Las pantallas de referencia están en `docs/diseno/`. La web (etapa 5) y los esquemas (etapas 3 y 6) se ajustan a ellas.
+
+- [`planes.png`](diseno/planes.png): chat con la respuesta del agente.
+- [`como-les-fue.png`](diseno/como-les-fue.png): registro de la salida.
+
+### Pantalla de planes
+- **Encabezado:** logo "VA", "a dónde vamos?" y un botón `+` para empezar un pedido nuevo.
+- **Mensaje del usuario** en una burbuja oscura. **Intro del agente** en una burbuja clara, con una frase corta (D-03).
+- **Chips del perfil del grupo** que entendió el agente: personas, edades de los chicos, día y franja, movilidad y tope de presupuesto.
+- **Selector Lista / Mapa.**
+- **Tarjeta de plan:**
+  - número de orden, título y etiqueta de riesgo (bajo en celeste, medio en gris);
+  - resumen: cantidad de paradas · duración · costo total;
+  - pasos en una línea de tiempo, cada uno con hora, nombre, detalle corto y etiqueta de costo (`Gratis`, `A la gorra`, `[$]`);
+  - aviso de cruce a Santa Fe por el túnel, con el peaje, cuando corresponde;
+  - señales a favor (✓, celeste) y en contra (!, rosa) (D-05);
+  - una explicación de 1 o 2 frases;
+  - botones "Vamos con este plan" (primario, magenta) y "Cambiar algo".
+- **Pie:** "El riesgo sale de reseñas de grupos parecidos al tuyo y de cómo les fue a ustedes en salidas anteriores."
+- **Entrada:** "Contame cómo es la salida…" con un botón de enviar celeste.
+
+### Pantalla "¿Cómo les fue?"
+- Contexto arriba: día · nombre del plan.
+- **Resultado**, a elegir uno: Salió bárbaro (celeste) · Zafó (gris) · Nos clavamos (magenta).
+- **¿Qué pesó más?**, varios a la vez: Espera, Ruido, Precio, Nada para los chicos, Atención, Comida.
+- **Gasto real por persona**, en $.
+- **"O contalo en un audio"**: el audio necesita transcripción, que no está en el plan. Antes de implementarlo hay que escribir una decisión nueva (si no, queda fuera de la PoC).
+- Botón "Guardar" (magenta).
+
+### Lo que el diseño le pide al esquema `Recomendacion`
+- `perfil`: personas, edades de los chicos, día y franja, movilidad, tope de presupuesto.
+- `Plan`: título, riesgo (`bajo | medio | alto`), señales (`a_favor[]`, `en_contra[]`), explicación, duración, costo total, cruce a Santa Fe (y peaje).
+- `Paso`: hora, nombre, detalle, costo (`gratis | a_la_gorra | pago`, con un monto aproximado si es pago), `place_id` o `evento_id`.
+- Los textos entre corchetes del diseño (`[PRESUPUESTO]`, `[$ TOTAL]`, `[PEAJE]`, `[$]`) son datos que todavía no tenemos: no se inventan. Salen del pedido, de Places o de la base, y si no hay dato no se muestra un número.
+
+## Plan por etapas
+
+Claude Code construye la app de a una etapa por vez: cada etapa es una rama y un PR, y se frena al terminarla para que Pablo la revise. Una etapa está terminada solo cuando su criterio se cumple con un comando que se puede correr, no con una opinión.
+
+1. **Esqueleto del repo.**
+   - Crear `adonde-vamos` con las carpetas de la arquitectura, `pyproject.toml` (Python 3.12, uv), `web/` con Vite + React + TypeScript, `.env.example` sin claves reales y un `README.md` con la historia de 2019 y el objetivo.
+   - Crear `CLAUDE.md` con las reglas de trabajo y `docs/decisiones/` con las decisiones D-01 a D-10 de este documento, un archivo cada una.
+   - **Terminado cuando:** `uv run pytest` y `npm run build` pasan en limpio.
+2. **Ingesta de eventos.**
+   - Un rastreador por fuente: una agenda de Paraná y una de Santa Fe. Antes de escribirlo, revisar `robots.txt` y si hay RSS, iCal o datos abiertos (D-06).
+   - Extracción con LLM al esquema `Evento` (título, fecha, hora, lugar, ciudad, costo: gratis, a la gorra o pago, apto para chicos, link a la fuente).
+   - Eliminación de duplicados y guardado en SQLite. Un comando: `uv run python -m ingesta.correr`.
+   - **Terminado cuando:** hay 30 eventos cargados a mano en `evals/eventos_esperados.json` y la evaluación de extracción da su número (sección de validación).
+3. **Agente mínimo por consola.**
+   - `create_agent` con las herramientas `buscar_lugares` (Places, solo guarda `place_id`) y `buscar_eventos` (SQLite).
+   - Salida estructurada `Recomendacion`: perfil del grupo y de 1 a 3 planes, cada uno con 1 a 3 pasos (D-04).
+   - Si falta un dato clave del grupo, pregunta en vez de recomendar.
+   - **Terminado cuando:** `uv run python -m agente.cli "sábado a la tarde, 2 adultos y 2 chicos"` devuelve JSON válido contra el esquema.
+4. **API.**
+   - FastAPI con `POST /chat` (SSE, con `session_id`), `POST /salidas/{id}/resultado` y `GET /historial`.
+   - **Terminado cuando:** hay pruebas de cada endpoint con el modelo simulado, sin llamadas reales.
+5. **Web app.**
+   - Chat con respuesta progresiva, las tarjetas de plan del diseño (pasos con horario, etiqueta de costo, aviso de cruce a Santa Fe, riesgo con texto) y el selector Lista / Mapa.
+   - Instalable en el celular (manifest y service worker). Colores y logo de la marca.
+   - **Terminado cuando:** el flujo pedido → planes → elegir plan funciona en el celular contra la API local.
+6. **Memoria de salidas.**
+   - Pantalla "¿Cómo les fue?" y herramientas `registrar_salida` e `historial_salidas`. El agente consulta el historial antes de recomendar y lo menciona si cambia la recomendación.
+   - **Terminado cuando:** un caso de prueba muestra que después de registrar "nos clavamos por la espera" en un lugar, ese lugar baja de riesgo bajo.
+7. **Evaluación del agente.**
+   - Entre 10 y 15 pedidos con expectativas que se verifican por código (sección de validación). Un comando: `uv run python -m evals.agente`.
+   - **Terminado cuando:** el reporte se genera y queda guardado en `evals/reportes/` con fecha.
+8. **Demo publicada.**
+   - Deploy de la API y de la web, README con capturas, cómo correrlo y los números de las evaluaciones.
+   - **Terminado cuando:** hay un link que se puede abrir desde el celular de otra persona.
+
+## Registro de decisiones
+
+Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error. Cada una se copia a `docs/decisiones/D-XX-<nombre>.md` con estos mismos campos. Una decisión nueva o un cambio de rumbo se agrega acá antes de escribir código, con el número siguiente; una decisión que se cambia no se borra: se marca como reemplazada y se enlaza la nueva.
+
+### D-01 · LangChain con create_agent, sin LangGraph
+- **Contexto:** el flujo es pedir, buscar, armar planes y responder. Los ciclos que aparecen (preguntar lo que falta, aflojar una restricción) los resuelve el propio ciclo del agente.
+- **Decisión:** un solo agente con `create_agent` y herramientas. Nada de grafos explícitos ni de varios agentes.
+- **Descartado:** LangGraph (complejidad sin un ciclo que lo necesite); varios agentes que conversan entre sí (es teatro para esta tarea).
+- **Se revisa si:** aparece un flujo que el agente no puede resolver solo, por ejemplo pausar varios días y retomar el mismo hilo.
+
+### D-02 · Servicio en Python más web app instalable, sin app nativa
+- **Contexto:** la demo tiene que poder abrirse desde un link; el frente es el terreno fuerte de Pablo.
+- **Decisión:** FastAPI para el agente y React + Vite instalable en el celular (PWA).
+- **Descartado:** React Native (suma un frente que no aporta al objetivo); todo en un solo proceso (mezcla el agente con la interfaz).
+- **Se revisa si:** hace falta algo que el navegador no da, como notificaciones confiables en iPhone.
+
+### D-03 · Respuesta en bloques estructurados, no en texto libre
+- **Contexto:** en un chat, una lista de opciones se entiende a la primera si se ve como tarjetas.
+- **Decisión:** el agente devuelve una `Recomendacion` validada por esquema; la web la dibuja como tarjetas y el texto queda para la frase de introducción.
+- **Descartado:** solo texto (difícil de comparar y de probar por código).
+- **Se valida con:** cero respuestas que no pasen el esquema en la evaluación del agente.
+
+### D-04 · La unidad es el plan, no el lugar
+- **Contexto:** en 2019 apareció que una salida suele ser una actividad más comer, porque el traslado ya está pagado; y hoy mucha gente solo puede hacer una cosa.
+- **Decisión:** un plan tiene de 1 a 3 pasos. Un lugar o un evento es un paso. Hasta 3 planes por respuesta.
+- **Descartado:** recomendar lugares sueltos (no cubre el caso de la salida con varias paradas).
+- **Se valida con:** casos de prueba que esperan un plan de un solo paso y otros de dos.
+
+### D-05 · Riesgo de clavarse en tres niveles, no un puntaje
+- **Contexto:** para quien tiene poca plata y una sola salida, importa más no equivocarse que encontrar el mejor lugar.
+- **Decisión:** cada plan tiene riesgo bajo, medio o alto, con las señales a favor y en contra que lo explican.
+- **Descartado:** estrellas o un número de 1 a 10 (dan falsa precisión y no dicen por qué).
+- **Se valida con:** que cada señal pueda rastrearse a una reseña, un dato del lugar o el historial del grupo.
+
+### D-06 · Dos fuentes de datos: Google Places para lugares y agendas rastreadas para eventos
+- **Contexto:** lo gratis, lo que es a la gorra y lo que pasa este fin de semana no está en Google. La API de Places devuelve como mucho 5 reseñas por lugar y no permite guardarlas; solo el `place_id` se puede guardar sin límite.
+- **Decisión:** de Places se guarda solo el `place_id` y el resto se pide en el momento. Los eventos se rastrean de una agenda de Paraná y una de Santa Fe.
+- **Descartado:** rastrear Google Maps (va contra sus términos); usar solo Google (pierde la oferta gratuita).
+- **Reglas:** respetar `robots.txt` y los términos de cada sitio; preferir RSS, iCal o datos abiertos si existen; una pasada por día; guardar siempre el link a la fuente y mostrarlo.
+
+### D-07 · Carga diaria fuera de línea; el agente no navega en vivo
+- **Contexto:** navegar en cada pedido es lento, caro e imposible de probar de forma repetible.
+- **Decisión:** la ingesta corre aparte y guarda en SQLite; el agente solo consulta la base.
+- **Descartado:** búsqueda web en vivo como herramienta del agente.
+- **Se revisa si:** los eventos que aparecen en el día resultan importantes y la carga diaria se los pierde.
+
+### D-08 · Extracción de eventos con LLM a un esquema fijo
+- **Contexto:** cada agenda tiene otro formato y lo cambia sin avisar.
+- **Decisión:** el HTML crudo se guarda y un modelo extrae `Evento` validado por esquema; luego se eliminan los duplicados entre fuentes.
+- **Descartado:** selectores CSS escritos a mano por sitio (se rompen en cada rediseño).
+- **Se valida con:** la evaluación contra 30 eventos cargados a mano. Además, una alerta si una fuente devuelve cero eventos.
+
+### D-09 · SQLite como única base
+- **Contexto:** es una prueba de concepto con un solo usuario a la vez.
+- **Decisión:** un archivo SQLite para eventos, sesiones, salidas y resultados.
+- **Descartado:** Postgres o una base vectorial (no hay un problema que los necesite todavía).
+- **Se revisa si:** el deploy no permite un disco persistente.
+
+### D-10 · Memoria como registro de "¿cómo les fue?"
+- **Contexto:** lo único que Google no tiene es cómo salió cada salida para cada tipo de grupo.
+- **Decisión:** después de la salida se registra resultado (bárbaro, zafó, nos clavamos), motivos y gasto real. El agente consulta ese historial antes de recomendar.
+- **Descartado:** perfiles de gustos inferidos por el modelo (no se pueden verificar).
+- **Se valida con:** la prueba de la etapa 6.
+
+### D-11 · Ramas `main` y `dev`, releases con versionado semántico
+- **Contexto:** el plan pide una rama y un PR por etapa, pero no dice contra qué rama. Pablo quiere que `main` refleje solo versiones publicadas.
+- **Decisión:**
+  - `main` tiene solo releases. Cada merge a `main` lleva un tag `vX.Y.Z` y un release en GitHub con las notas.
+  - `dev` es la rama de integración. Cada etapa sale de `dev` como `etapa-N-<nombre>` y vuelve por PR.
+  - Un release es un PR de `dev` a `main`, seguido del tag.
+  - Versionado semántico mientras sea PoC: `0.N.0` al cerrar la etapa N, `0.N.1`, `0.N.2`… para arreglos, y `1.0.0` con la demo publicada (etapa 8).
+  - Excepción: el commit inicial va directo a `main` y de ahí sale `dev`.
+  - Commits y PRs sin líneas de autoría de IA (`Co-Authored-By: Claude…`, "Generated with Claude Code").
+- **Descartado:** solo `main` con PRs (mezcla lo publicado con el trabajo en curso); git-flow completo con ramas `release/*` y `hotfix/*` (es demasiada ceremonia para una persona).
+- **Se revisa si:** mantener `dev` y `main` sincronizadas cuesta más de lo que aporta, por ejemplo si cada etapa termina siempre en un release.
+
+### Pendiente de decidir
+- Qué modelo usar para el agente y cuál para la extracción (se decide en la etapa 2 con la evaluación en la mano, comparando costo y aciertos).
+- Dónde se hace el deploy (etapa 8).
+
+## Cómo validamos
+
+Dos evaluaciones que se corren con un comando y dejan un reporte con fecha en `evals/reportes/`. Los umbrales son metas iniciales: si un umbral resulta mal puesto, se cambia con una decisión nueva, no en silencio.
+
+| Qué se mide | Datos | Cómo se verifica | Meta inicial |
+|---|---|---|---|
+| Extracción: fecha y hora correctas | 30 eventos cargados a mano | Comparación exacta con lo esperado | 90 % o más |
+| Extracción: costo bien clasificado (gratis, a la gorra, pago) | Los mismos 30 | Comparación exacta | 85 % o más |
+| Extracción: duplicados entre fuentes | Pares marcados a mano | Cuántos quedan sin unir | Ninguno |
+| Agente: respuesta válida | 10 a 15 pedidos | Valida contra el esquema `Recomendacion` | 100 % |
+| Agente: respeta las restricciones | Los mismos pedidos | Presupuesto, ciudad y fecha del pedido; ningún evento vencido | 100 % |
+| Agente: cantidad de pasos | Pedidos que piden algo corto o gratis | Al menos un plan de un solo paso | 100 % |
+| Agente: pregunta cuando falta un dato | Pedidos incompletos a propósito | Devuelve una pregunta, no planes | 100 % |
+| Agente: usa el historial | Un caso con "nos clavamos" registrado | Ese lugar no vuelve con riesgo bajo | Pasa |
+
+Las pruebas del agente que no dependen del modelo (esquemas, endpoints, consultas a SQLite) corren con el modelo simulado y entran en `uv run pytest`. Las evaluaciones con el modelo real se corren aparte porque cuestan plata.
+
+Además de los números, Pablo usa la app en salidas reales y registra cómo le fue. Esas salidas se suman como casos nuevos de evaluación.
+
+## Riesgos y preguntas abiertas
+
+| Riesgo | Qué pasa | Qué hacemos |
+|---|---|---|
+| Una agenda no permite rastreo o no tiene datos estructurados | Queda una sola ciudad con eventos | Buscar otra fuente de esa ciudad antes de escribir código; si no hay, decidirlo con una decisión nueva |
+| Las agendas cambian el HTML | La ingesta devuelve cero eventos sin avisar | Alerta por fuente con cero eventos (D-08) |
+| Pocas reseñas por lugar (máximo 5 en Places) | El riesgo de clavarse se apoya en poco | Mostrar de dónde sale cada señal y bajar la confianza cuando hay poca evidencia |
+| Costo del modelo en las evaluaciones | Correrlas seguido sale caro | Modelo simulado en pytest; evaluaciones reales a mano |
+| Ask Maps de Google llega a Argentina | Lo de leer reseñas deja de ser diferencial | No afecta el objetivo de mostrar habilidades; lo propio sigue siendo eventos locales e historial |
+
+Preguntas abiertas:
+- ¿La diferencia de precio entre comer en Paraná y en Santa Fe sigue existiendo? Es un dato de 2019. Hasta verificarlo, el agente no lo afirma.
+- ¿Qué dos agendas se usan? Se decide al empezar la etapa 2.

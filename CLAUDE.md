@@ -1,0 +1,31 @@
+# CLAUDE.md
+
+**¿A dónde vamos?** is an AI-engineering proof of concept. From a natural-language request, it returns up to 3 outing plans in Paraná and Santa Fe (Argentina), ranked by the risk of the outing going badly.
+
+## Source of truth
+
+- The plan and the decision log live in [docs/plan.en.md](docs/plan.en.md) (English) and [docs/plan.es.md](docs/plan.es.md) (Spanish). **The plan rules.** If code contradicts a decision, stop and ask.
+- Both versions must stay identical in content. Every change goes to both files in the same commit. If they disagree, stop and ask.
+- Design references: [docs/diseno/](docs/diseno/). The plan's "PoC design" section describes them.
+
+## Working rules
+
+- One stage at a time, in the order of the plan. Each stage gets a branch `etapa-N-<name>` created from `dev`, and a PR against `dev`. When the stage is done, stop and wait for Pablo's review.
+- Before adding a library, a data source or an architecture change that is not in the plan, write the decision (next D-XX number) in both plan files and in `docs/decisiones/`, and ask for approval.
+- A completion criterion only counts as met after running the command that proves it and showing its output.
+- No keys in the repo. Everything goes through environment variables, documented in `.env.example`.
+- Store nothing from Google beyond the `place_id`: no reviews, no venue data.
+- Respect `robots.txt` and the terms of every crawled site. At most one pass per day.
+
+## Git (D-11)
+
+- `main` holds releases only: a PR from `dev`, then a `vX.Y.Z` tag and a GitHub release.
+- Versioning: `0.N.0` when stage N closes, patch versions for fixes, `1.0.0` with the published demo.
+- **Never add AI attribution** (`Co-Authored-By: Claude…`, "Generated with Claude Code") to commits or PRs.
+- Commit only when asked. Before committing, check that no secrets are staged.
+
+## Language
+
+- `CLAUDE.md` is in English. The plan is bilingual (see above).
+- Domain names in code are in Spanish (`Plan`, `Paso`, `Evento`, `Recomendacion`, `buscar_eventos`). Anything that belongs to a framework stays in English.
+- UI text is in Rioplatense Spanish, as in the designs ("Contame cómo es la salida…", "Vamos con este plan").

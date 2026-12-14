@@ -193,6 +193,7 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 - **Se valida con:** la evaluación contra 30 eventos cargados a mano. Además, una alerta si una fuente devuelve cero eventos.
 
 ### D-09 · SQLite como única base
+- **Estado:** reemplazada en parte por D-19 (Postgres en Supabase para la demo publicada; SQLite sigue para trabajar en local).
 - **Contexto:** es una prueba de concepto con un solo usuario a la vez.
 - **Decisión:** un archivo SQLite para eventos, sesiones, salidas y resultados.
 - **Descartado:** Postgres o una base vectorial (no hay un problema que los necesite todavía).
@@ -244,9 +245,51 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 - **Descartado:** la API REST de Santa Fe (pide credenciales); el RSS de noticias de Paraná (los eventos quedan perdidos en el texto de las noticias); los medios que republican las agendas (son de segunda mano y menos estructurados); los sitios de cultura provinciales (se superponen con las agendas municipales).
 - **Se revisa si:** un sitio agrega una restricción en `robots.txt` o en sus content signals, publica un feed o datos abiertos, o el sesgo hacia lo municipal (eventos mayormente gratuitos y oficiales) empobrece los planes.
 
+### D-15 · Librerías para la ingesta
+- **Contexto:** la etapa 2 necesita un cliente HTTP, limpiar el HTML, el esquema del evento, una llamada al modelo con salida estructurada y zonas horarias. Ninguna de esas librerías estaba en el plan.
+- **Decisión:**
+  - `pydantic` para el esquema `Event` (el plan ya la nombra para los esquemas);
+  - `httpx` para HTTP: el cliente estándar moderno, con un transporte simulado para que `pytest` nunca salga a internet;
+  - `beautifulsoup4` para sacar scripts, estilos y menús de forma genérica antes de llamar al modelo, sin selectores por sitio (D-08), para ahorrar tokens;
+  - `langchain-anthropic` con `init_chat_model("anthropic:<modelo>").with_structured_output(Event)` (D-12);
+  - `tzdata`, porque Python en Windows no trae la base de zonas horarias;
+  - `robots.txt` se lee con `urllib.robotparser`, de la librería estándar.
+- **Descartado:** `requests` (no trae transporte simulado); `scrapy` (un framework entero para unas 23 páginas por día); `selectolax` o `lxml` solos (más rápidos, pero menos conocidos, y la velocidad acá no importa).
+- **Se revisa si:** una fuente empieza a dibujar sus eventos con JavaScript, lo que obligaría a usar un navegador sin interfaz.
+
+### D-16 · Trazas en LangSmith, opcionales y apagadas por defecto
+- **Contexto:** para depurar la extracción y el agente sirve ver cada llamada al modelo: entrada, salida, tokens, costo y tiempo. LangChain manda las trazas a LangSmith solo con variables de entorno, sin código.
+- **Decisión:** `LANGSMITH_TRACING`, `LANGSMITH_API_KEY` y `LANGSMITH_PROJECT` en el `.env`, con las trazas apagadas por defecto. Se prenden para depurar o para revisar una evaluación. Lo que se registra (el HTML de las agendas, los pedidos) queda en los servidores de LangSmith.
+- **Descartado:** un registro propio de cada llamada (reinventa lo que da LangSmith); OpenTelemetry (necesita un backend que no tenemos).
+- **Se revisa si:** los pedidos de los usuarios traen datos personales que no deberían salir de nuestra infraestructura.
+
+### D-17 · Claude Haiku 5.5 como modelo por defecto
+- **Contexto:** quedaba pendiente qué modelo usar para la extracción y para el agente. Pablo usó Haiku con buenos prompts a un costo muy bajo, y las tareas son acotadas: extraer campos y armar planes a partir de pocas herramientas.
+- **Decisión:** `claude-haiku-5-5` para la extracción y para el agente. La evaluación de extracción lo confirma: si no llega a las metas (fecha y hora ≥ 90 %, costo ≥ 85 %), se prueba `claude-sonnet-5-5` y el cambio se registra como decisión nueva. El ID del modelo va en la configuración, no en el código.
+- **Descartado:** arrancar con un modelo más grande "por las dudas" (más costo sin evidencia de que haga falta); comparar tres modelos de entrada (gasta en evaluaciones antes de tener un motivo).
+- **Se valida con:** la evaluación de extracción (etapa 2) y la del agente (etapa 7).
+
+### D-18 · Salvaguardas: el agente solo habla de salidas
+- **Contexto:** un chat público va a recibir pedidos de escribir código, hablar de filosofía o ignorar sus instrucciones. Cada uno cuesta plata y puede hacer que la app diga cosas que no debe.
+- **Decisión:** cinco capas, armadas con middleware de LangChain v1 (D-12):
+  1. **Control de tema:** un middleware `before_agent` le pide a Haiku que clasifique el pedido (una salida en Paraná o Santa Fe, o no). Los pedidos fuera de tema reciben una respuesta fija y terminan ahí, sin correr el agente ni llamar a herramientas.
+  2. **Respuesta atada al esquema:** el agente solo puede devolver una `Recommendation` (planes, una pregunta o fuera de tema). El único texto libre es una introducción corta con largo máximo (D-03).
+  3. **Topes por pedido:** `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`, un largo máximo para el mensaje del usuario y un `max_tokens` acotado.
+  4. **Límites en la API (etapa 4):** pedidos por sesión e IP, y un tope de gasto mensual en la consola de Anthropic.
+  5. **El texto rastreado es un dato:** el texto de los eventos llega al modelo marcado como contenido de un evento, y las herramientas solo devuelven campos del esquema, nunca texto suelto.
+  - Si el filtro de seguridad de Anthropic rechaza un pedido (`stop_reason: "refusal"`; Haiku no tiene respaldo automático), el usuario recibe la misma respuesta fija.
+- **Descartado:** confiar solo en el prompt del sistema (fácil de esquivar); un servicio de moderación externo (otra dependencia para un problema que cubre el control de tema).
+- **Se valida con:** pedidos fuera de tema e intentos de manipulación en la evaluación del agente (etapa 7), que tienen que terminar todos como fuera de tema. Meta: 100 %.
+
+### D-19 · Supabase (Postgres) como base de la demo publicada
+- **Contexto:** D-09 decía que se revisaba SQLite si el deploy no tiene disco persistente. Pablo no tiene servidor propio, y Supabase es fácil de configurar.
+- **Decisión:** en la etapa 8 la base pasa a Supabase (Postgres). Hasta entonces, SQLite para trabajar en local y para las pruebas. Desde ahora el SQL se escribe para que funcione en los dos (por ejemplo `INSERT … ON CONFLICT`, no `INSERT OR REPLACE`), y todo el acceso a la base está en un solo módulo, así el cambio toca solo ese módulo. Reemplaza en parte a D-09 (SQLite sigue para trabajar en local).
+- **Descartado:** un servidor con disco persistente (Pablo no tiene); Turso (SQLite alojado: menos código para cambiar, pero menos conocido que Supabase).
+- **Se revisa si:** el plan gratuito de Supabase molesta, por ejemplo porque pausa el proyecto después de un tiempo sin uso.
+
 ### Pendiente de decidir
-- Qué modelo usar para el agente y cuál para la extracción (se decide en la etapa 2 con la evaluación en la mano, comparando costo y aciertos).
-- Dónde se hace el deploy (etapa 8).
+- ~~Qué modelo usar para el agente y cuál para la extracción.~~ Decidido en D-17.
+- Dónde se hace el deploy de la API y de la web (etapa 8). La base está decidida en D-19.
 
 ## Cómo validamos
 

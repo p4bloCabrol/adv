@@ -17,9 +17,21 @@
 - Store nothing from Google beyond the `place_id`: no reviews, no venue data.
 - Respect `robots.txt` and the terms of every crawled site. At most one pass per day.
 
+## Official APIs only (D-12)
+
+- API docs are FastAPI's generated OpenAPI (`/docs`, `/redoc`, exported to `docs/api/openapi.json`). Never hand-write endpoint docs.
+- The agent uses LangChain v1's `create_agent` with `@tool` tools and `response_format`. No `AgentExecutor`, `initialize_agent` or `create_react_agent`. Check the current LangChain docs (the LangChain docs MCP) before writing agent code.
+
+## Commands
+
+- `uv run pytest`: Python tests (mocked model only, no paid calls). Python 3.12, managed by uv.
+- `cd web && npm run build`: type-check and build the web app.
+- Python packages live at the repo root (no `src/`), so the plan's `python -m ingesta.correr`-style commands work as written.
+
 ## Git (D-11)
 
 - `main` holds releases only: a PR from `dev`, then a `vX.Y.Z` tag and a GitHub release.
+- Stage PRs into `dev` are squash-merged; release PRs into `main` use a merge commit. Never rebase-merge (the ruleset forbids it).
 - Versioning: `0.N.0` when stage N closes, patch versions for fixes, `1.0.0` with the published demo.
 - **Never add AI attribution** (`Co-Authored-By: Claude…`, "Generated with Claude Code") to commits or PRs.
 - Commit only when asked. Before committing, check that no secrets are staged.

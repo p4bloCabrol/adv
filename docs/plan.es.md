@@ -210,11 +210,21 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
   - `main` tiene solo releases. Cada merge a `main` lleva un tag `vX.Y.Z` y un release en GitHub con las notas.
   - `dev` es la rama de integración. Cada etapa sale de `dev` como `etapa-N-<nombre>` y vuelve por PR.
   - Un release es un PR de `dev` a `main`, seguido del tag.
+  - Los PRs de etapa entran a `dev` con squash (un commit por etapa); los releases entran a `main` con merge commit, para que `dev` y `main` no se separen. El ruleset del repo solo permite merge y squash.
   - Versionado semántico mientras sea PoC: `0.N.0` al cerrar la etapa N, `0.N.1`, `0.N.2`… para arreglos, y `1.0.0` con la demo publicada (etapa 8).
   - Excepción: el commit inicial va directo a `main` y de ahí sale `dev`.
   - Commits y PRs sin líneas de autoría de IA (`Co-Authored-By: Claude…`, "Generated with Claude Code").
 - **Descartado:** solo `main` con PRs (mezcla lo publicado con el trabajo en curso); git-flow completo con ramas `release/*` y `hotfix/*` (es demasiada ceremonia para una persona).
 - **Se revisa si:** mantener `dev` y `main` sincronizadas cuesta más de lo que aporta, por ejemplo si cada etapa termina siempre en un release.
+
+### D-12 · Documentación oficial para la API y APIs oficiales de LangChain para el agente
+- **Contexto:** Pablo quiere que la API y el agente se construyan y se documenten de la forma estándar, para que cualquiera que conozca FastAPI o LangChain los lea sin aprender convenciones propias.
+- **Decisión:**
+  - **API:** la documentación es el OpenAPI que genera FastAPI, servido en `/docs` (Swagger UI) y `/redoc`. Cada endpoint declara modelos Pydantic de pedido y respuesta, `summary`, `description`, `tags` y sus respuestas de error. El esquema se exporta a `docs/api/openapi.json`; una prueba falla si el archivo está desactualizado. Los eventos SSE de `POST /chat` también son modelos Pydantic, referenciados en la descripción del endpoint, porque OpenAPI no puede describir un stream.
+  - **Agente:** se construye como lo describe la documentación de LangChain v1: `create_agent` de `langchain.agents`, el modelo como texto `"proveedor:modelo"`, herramientas con el decorador `@tool`, argumentos tipados y docstring (el docstring es lo que lee el modelo), y `response_format=Recomendacion` leído de `result["structured_response"]`. Cada campo del esquema tiene `Field(description=...)`. Antes de escribir código del agente, se consulta la documentación oficial vigente en vez de confiar en la memoria.
+- **Descartado:** documentación de la API escrita a mano (se desactualiza respecto del código); un ciclo de agente propio, o APIs viejas como `AgentExecutor`, `initialize_agent` o `langgraph.prebuilt.create_react_agent` (reemplazadas por `create_agent` en v1).
+- **Se valida con:** una prueba que compara `docs/api/openapi.json` con `app.openapi()`; una prueba de que cada herramienta tiene docstring y cada campo de `Recomendacion` tiene descripción.
+- **Se revisa si:** los eventos SSE necesitan una documentación más rica que la descripción del endpoint (por ejemplo, AsyncAPI).
 
 ### Pendiente de decidir
 - Qué modelo usar para el agente y cuál para la extracción (se decide en la etapa 2 con la evaluación en la mano, comparando costo y aciertos).

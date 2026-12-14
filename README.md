@@ -35,7 +35,7 @@ cd web && npm install && npm run build
 
 | Stage | | Version |
 |---|---|---|
-| 1. Repo skeleton | in progress | 0.1.0 |
+| 1. Repo skeleton | done | 0.1.0 |
 | 2. Event ingestion | | 0.2.0 |
 | 3. Minimal console agent | | 0.3.0 |
 | 4. API | | 0.4.0 |

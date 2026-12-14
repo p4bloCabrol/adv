@@ -1,10 +1,17 @@
 [project]
 name = "adonde-vamos"
-version = "0.1.0"
+version = "0.2.0"
 description = "Outing plans for Paraná and Santa Fe from a natural-language request (AI engineering PoC)."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "beautifulsoup4>=4.15.0",
+    "httpx>=0.29.0",
+    "langchain>=1.6.0",
+    "langchain-anthropic>=1.9.1",
+    "pydantic>=2.14.4",
+    "tzdata>=2026.6",
+]
 
 [dependency-groups]
 dev = [

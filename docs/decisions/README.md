@@ -31,8 +31,14 @@ One file per decision. The decision log in [plan.en.md](../plan.en.md) and [plan
 | [D-06](D-06-places-and-agendas.md) | Two data sources: Google Places for venues and crawled agendas for events | accepted |
 | [D-07](D-07-daily-offline-load.md) | Offline daily load; the agent doesn't browse live | accepted |
 | [D-08](D-08-llm-event-extraction.md) | LLM extraction of events to a fixed schema | accepted |
-| [D-09](D-09-sqlite-only.md) | SQLite as the only database | accepted |
+| [D-09](D-09-sqlite-only.md) | SQLite as the only database | partially superseded by D-19 |
 | [D-10](D-10-how-did-it-go-memory.md) | Memory as a "how did it go?" log | accepted |
 | [D-11](D-11-branches-and-semver.md) | `main` and `dev` branches, releases with semantic versioning | accepted |
 | [D-12](D-12-official-docs-and-apis.md) | Official documentation for the API and official LangChain APIs for the agent | accepted |
 | [D-13](D-13-code-in-english.md) | All code in English; the UI in Spanish | accepted |
+| [D-14](D-14-event-sources.md) | Event sources: the municipal agendas of Santa Fe and Paraná | accepted |
+| [D-15](D-15-ingestion-libraries.md) | Libraries for ingestion | accepted |
+| [D-16](D-16-langsmith-tracing.md) | LangSmith tracing, optional and off by default | accepted |
+| [D-17](D-17-haiku-default-model.md) | Claude Haiku 5.5 as the default model | accepted |
+| [D-18](D-18-safeguards.md) | Safeguards: the agent only talks about outings | accepted |
+| [D-19](D-19-supabase-postgres.md) | Supabase (Postgres) as the database of the published demo | accepted |

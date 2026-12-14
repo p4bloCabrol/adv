@@ -241,7 +241,7 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
   - Santa Fe: todas las páginas de `/eventos/`;
   - Paraná: todas las páginas de `/agenda` y la página de detalle de cada evento.
   - Reglas: una pasada por día; un user agent que identifica al rastreador con la URL del repo; revisar `robots.txt` y las content signals en cada pasada, y frenar si una señal prohíbe el uso con IA (`ai-input=no`); una pausa entre pedidos; guardar y mostrar siempre el link a la fuente.
-  - Para Paraná, el año se deduce como la próxima fecha que coincida con ese día de la semana.
+  - Para Paraná, el año es aquel (el anterior, el actual o el siguiente) en que ese día y mes caen en el día de la semana indicado, el más cercano a hoy. Lo comprueba el código, no el modelo: "Jueves 10 de diciembre" visto el 14/12/2026 es de 2026, aunque ya pasó.
 - **Descartado:** la API REST de Santa Fe (pide credenciales); el RSS de noticias de Paraná (los eventos quedan perdidos en el texto de las noticias); los medios que republican las agendas (son de segunda mano y menos estructurados); los sitios de cultura provinciales (se superponen con las agendas municipales).
 - **Se revisa si:** un sitio agrega una restricción en `robots.txt` o en sus content signals, publica un feed o datos abiertos, o el sesgo hacia lo municipal (eventos mayormente gratuitos y oficiales) empobrece los planes.
 

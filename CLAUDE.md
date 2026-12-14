@@ -33,6 +33,8 @@
 - `main` holds releases only: a PR from `dev`, then a `vX.Y.Z` tag and a GitHub release.
 - Stage PRs into `dev` are squash-merged; release PRs into `main` use a merge commit. Never rebase-merge (the ruleset forbids it).
 - Versioning: `0.N.0` when stage N closes, patch versions for fixes, `1.0.0` with the published demo.
+- Release steps: (1) a `release-X.Y.Z` branch from `dev` that bumps `pyproject.toml` and `web/package.json`, updates the README status table and adds a `CHANGELOG.md` entry, squash-merged into `dev`; (2) a PR from `dev` to `main`, merged with a merge commit; (3) tag `vX.Y.Z` on `main` and a GitHub release with the changelog entry as notes.
+- When squash-merging, clean up the commit body that GitHub pre-fills (no stale commit lists, no `Co-authored-by` lines).
 - **Never add AI attribution** (`Co-Authored-By: Claude…`, "Generated with Claude Code") to commits or PRs.
 - Commit only when asked. Before committing, check that no secrets are staged.
 

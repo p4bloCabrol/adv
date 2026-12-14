@@ -232,6 +232,18 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 - **Descartado:** dejar las carpetas en español con un README por carpeta que las traduzca (el lector depende de abrir cada README); pasar a inglés solo las carpetas (deja la mezcla dentro del código).
 - **Se revisa si:** un término del dominio no tiene un equivalente fiel en inglés; en ese caso se deja la palabra en español en el código y se explica en el glosario.
 
+### D-14 · Fuentes de eventos: las agendas municipales de Santa Fe y Paraná
+- **Contexto:** D-06 pide una agenda por ciudad, prefiriendo RSS, iCal o datos abiertos. Revisado el 14/12/2026:
+  - **Santa Fe:** `agenda.santafeciudad.gov.ar` (WordPress). El `robots.txt` solo bloquea `/wp-admin/`. El RSS tiene solo el post de prueba de WordPress, la ruta REST de eventos responde 401 y no hay iCal. Los datos están al día (con año), y cada tarjeta trae título, fechas, horario, lugar, categoría y costo ("Gratuito" o "Arancelado", sin montos). El listado `/eventos/` tiene unas 4 páginas (`?pno=N`).
+  - **Paraná:** `www.parana.gob.ar/agenda`. El `robots.txt` no tiene reglas, solo un bloque de "content signals" sin valores. El RSS es de noticias, no de eventos, y el portal de datos abiertos no tiene un dataset de eventos. El listado tiene 2 páginas que mezclan eventos pasados y próximos. Cada evento tiene su página de detalle (`/landingsagenda/<slug>`) con día, horario, lugar con dirección, organizador y precio en texto libre. Las fechas no traen año.
+- **Decisión:** se rastrea el HTML de esas dos agendas:
+  - Santa Fe: todas las páginas de `/eventos/`;
+  - Paraná: todas las páginas de `/agenda` y la página de detalle de cada evento.
+  - Reglas: una pasada por día; un user agent que identifica al rastreador con la URL del repo; revisar `robots.txt` y las content signals en cada pasada, y frenar si una señal prohíbe el uso con IA (`ai-input=no`); una pausa entre pedidos; guardar y mostrar siempre el link a la fuente.
+  - Para Paraná, el año se deduce como la próxima fecha que coincida con ese día de la semana.
+- **Descartado:** la API REST de Santa Fe (pide credenciales); el RSS de noticias de Paraná (los eventos quedan perdidos en el texto de las noticias); los medios que republican las agendas (son de segunda mano y menos estructurados); los sitios de cultura provinciales (se superponen con las agendas municipales).
+- **Se revisa si:** un sitio agrega una restricción en `robots.txt` o en sus content signals, publica un feed o datos abiertos, o el sesgo hacia lo municipal (eventos mayormente gratuitos y oficiales) empobrece los planes.
+
 ### Pendiente de decidir
 - Qué modelo usar para el agente y cuál para la extracción (se decide en la etapa 2 con la evaluación en la mano, comparando costo y aciertos).
 - Dónde se hace el deploy (etapa 8).
@@ -267,4 +279,4 @@ Además de los números, Pablo usa la app en salidas reales y registra cómo le 
 
 Preguntas abiertas:
 - ¿La diferencia de precio entre comer en Paraná y en Santa Fe sigue existiendo? Es un dato de 2019. Hasta verificarlo, el agente no lo afirma.
-- ¿Qué dos agendas se usan? Se decide al empezar la etapa 2.
+- ~~¿Qué dos agendas se usan?~~ Decidido en D-14.

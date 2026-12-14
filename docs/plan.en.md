@@ -234,6 +234,18 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
 - **Discarded:** keeping Spanish folder names with a README per folder as translation (the reader depends on opening each README); renaming only the folders (leaves a mix inside the code).
 - **Revisit if:** a Spanish domain term has no faithful English equivalent; then keep the Spanish word in the code and explain it in the glossary.
 
+### D-14 · Event sources: the municipal agendas of Santa Fe and Paraná
+- **Context:** D-06 calls for one agenda per city, preferring RSS, iCal or open data. Checked on 2026-12-14:
+  - **Santa Fe:** `agenda.santafeciudad.gov.ar` (WordPress). `robots.txt` only blocks `/wp-admin/`. The RSS feed holds only the WordPress sample post, the events REST route answers 401, and there is no iCal. The data is current (with years), and each card has title, dates, time, venue, category and cost ("Gratuito" or "Arancelado", no amounts). The `/eventos/` listing has about 4 pages (`?pno=N`).
+  - **Paraná:** `www.parana.gob.ar/agenda`. `robots.txt` has no rules, only a content-signals block with no values set. The RSS feed is news, not events, and the open data portal has no events dataset. The listing has 2 pages mixing past and upcoming events. Each event has a detail page (`/landingsagenda/<slug>`) with day, time, venue and address, organizer and a free-text price. Dates have no year.
+- **Decision:** crawl the HTML of those two agendas:
+  - Santa Fe: every page of `/eventos/`;
+  - Paraná: every page of `/agenda` plus each event's detail page.
+  - Rules: one pass per day; an identifying user agent with the repo URL; check `robots.txt` and the content signals on every pass, and stop if a signal forbids AI use (`ai-input=no`); a pause between requests; always store and show the source link.
+  - For Paraná, the year is inferred as the next date that matches that weekday.
+- **Discarded:** the Santa Fe REST API (needs credentials); the Paraná news RSS (events are buried in news prose); news outlets that republish the agendas (secondhand and less structured); the provincial culture sites (they overlap with the municipal agendas).
+- **Revisit if:** a site adds a restriction in `robots.txt` or in its content signals, publishes a feed or an open dataset, or the municipal-only bias (mostly free and official events) makes the plans poor.
+
 ### Pending decisions
 - Which model to use for the agent and which for extraction (decided in stage 2 with the eval in hand, comparing cost and accuracy).
 - Where to deploy (stage 8).
@@ -269,4 +281,4 @@ Beyond the numbers, Pablo uses the app on real outings and logs how they went. T
 
 Open questions:
 - Does the price gap for eating out between Paraná and Santa Fe still exist? It's a 2019 data point. Until it's verified, the agent doesn't claim it.
-- Which two agendas do we use? Decided at the start of stage 2.
+- ~~Which two agendas do we use?~~ Decided in D-14.

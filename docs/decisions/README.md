@@ -36,3 +36,4 @@ One file per decision. The decision log in [plan.en.md](../plan.en.md) and [plan
 | [D-11](D-11-branches-and-semver.md) | `main` and `dev` branches, releases with semantic versioning | accepted |
 | [D-12](D-12-official-docs-and-apis.md) | Official documentation for the API and official LangChain APIs for the agent | accepted |
 | [D-13](D-13-code-in-english.md) | All code in English; the UI in Spanish | accepted |
+| [D-14](D-14-event-sources.md) | Event sources: the municipal agendas of Santa Fe and Paraná | accepted |

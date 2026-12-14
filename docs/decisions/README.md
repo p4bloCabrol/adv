@@ -1,0 +1,38 @@
+# Decisions
+
+One file per decision. The decision log in [plan.en.md](../plan.en.md) and [plan.es.md](../plan.es.md) is the source; these files repeat it so each decision has a stable link.
+
+## How to add or change one
+
+1. Write it in both plan files first, with the next number, before writing any code.
+2. Copy it here as `D-XX-<short-name>.md`, using the fields below.
+3. A decision that changes is never deleted: set its status to `superseded by D-YY` and link the new one.
+
+```markdown
+# D-XX · Title
+
+**Status:** proposed | accepted | superseded by D-YY · YYYY-MM-DD
+
+- **Context:** what problem or fact forces a choice.
+- **Decision:** what we do.
+- **Discarded:** what else we considered, and why not.
+- **Validated by / Revisit if:** how we'll know it was a mistake.
+```
+
+## Index
+
+| # | Decision | Status |
+|---|---|---|
+| [D-01](D-01-langchain-create-agent.md) | LangChain with create_agent, no LangGraph | accepted |
+| [D-02](D-02-python-service-pwa.md) | Python service plus installable web app, no native app | accepted |
+| [D-03](D-03-structured-answer.md) | Answer in structured blocks, not free text | accepted |
+| [D-04](D-04-plan-not-venue.md) | The unit is the plan, not the venue | accepted |
+| [D-05](D-05-three-risk-levels.md) | Risk of *clavarse* in three levels, not a score | accepted |
+| [D-06](D-06-places-and-agendas.md) | Two data sources: Google Places for venues and crawled agendas for events | accepted |
+| [D-07](D-07-daily-offline-load.md) | Offline daily load; the agent doesn't browse live | accepted |
+| [D-08](D-08-llm-event-extraction.md) | LLM extraction of events to a fixed schema | accepted |
+| [D-09](D-09-sqlite-only.md) | SQLite as the only database | accepted |
+| [D-10](D-10-how-did-it-go-memory.md) | Memory as a "how did it go?" log | accepted |
+| [D-11](D-11-branches-and-semver.md) | `main` and `dev` branches, releases with semantic versioning | accepted |
+| [D-12](D-12-official-docs-and-apis.md) | Official documentation for the API and official LangChain APIs for the agent | accepted |
+| [D-13](D-13-code-in-english.md) | All code in English; the UI in Spanish | accepted |

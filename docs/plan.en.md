@@ -4,18 +4,18 @@ Dec 14, 2026 · Pablo Cabrol · [Versión en español](plan.es.md)
 
 > This document rules. If anything in the code contradicts a decision, stop and ask. This document and `plan.es.md` are kept identical: every change goes to both in the same commit.
 
-Domain terms stay in Spanish, as they appear in the code and the UI: `Plan` (an outing plan), `Paso` (a step or stop), `Evento` (event), `Recomendacion` (recommendation), *clavarse* (to have an outing go badly, to get burned), *a la gorra* (pay-what-you-want, passing the hat), *salida* (an outing).
+The code is in English and the UI in Spanish (D-13). Spanish terms that appear in this plan and in the UI: *salida* (an outing, `Outing` in code), *paso* (a step or stop, `Step`), *clavarse* (to have an outing go badly, to get burned), *a la gorra* (pay-what-you-want, passing the hat, `pay_what_you_want`).
 
 ## Working rules for Claude Code
 
 - This document rules. If anything in the code contradicts a decision, stop and ask.
 - One stage at a time, in order. Each stage gets its own branch, created from `dev`, and its own PR against `dev`; when it's done, stop and wait for Pablo's review. `main` is reached only through a release (D-11).
-- Before introducing a library, a data source or an architecture change that is not in this document, write the decision in `docs/decisiones/` using the format below and ask for approval.
+- Before introducing a library, a data source or an architecture change that is not in this document, write the decision in `docs/decisions/` using the format below and ask for approval.
 - No completion criterion counts as met without running the command that proves it and showing the output.
 - No keys in the repo: everything through environment variables, with a documented `.env.example`.
 - Do not store Google reviews or data beyond the `place_id`.
 - Respect `robots.txt` and the terms of every crawled site, with at most one pass per day.
-- Code and names in Spanish for the domain (`Plan`, `Paso`, `Evento`); in English for whatever belongs to the framework.
+- All code in English, including domain names (`Plan`, `Step`, `Event`); UI text in Spanish (D-13).
 
 ## Goal and scope
 
@@ -47,35 +47,35 @@ There are two separate paths: event loading runs on its own once a day, and the 
 ```
 Daily load (offline)
   Paraná agenda ──┐
-                  ├─> crawler ─> raw HTML ─> LLM extraction (Evento) ─> dedupe ─> SQLite
+                  ├─> crawler ─> raw HTML ─> LLM extraction (Event) ─> dedupe ─> SQLite
   Santa Fe agenda ┘
 
 Per request
   web (PWA) ─> POST /chat (SSE) ─> agent (create_agent)
-                                     ├─ buscar_eventos   ─> SQLite
-                                     ├─ buscar_lugares   ─> Google Places (only place_id stored)
-                                     └─ historial_salidas / registrar_salida ─> SQLite
-                                   <─ Recomendacion (schema) ─> plan cards
+                                     ├─ search_events   ─> SQLite
+                                     ├─ search_places   ─> Google Places (only place_id stored)
+                                     └─ outing_history / log_outing ─> SQLite
+                                   <─ Recommendation (schema) ─> plan cards
 ```
 
 Structure of the `adonde-vamos` repo:
 
 | Folder | Contents |
 |---|---|
-| `ingesta/` | One crawler per source, LLM event extraction, deduplication. Run by hand or once a day |
-| `agente/` | `create_agent`, tools and output schemas (Pydantic) |
-| `api/` | FastAPI: `POST /chat` with SSE, `POST /salidas/{id}/resultado`, `GET /historial` |
+| `ingestion/` | One crawler per source, LLM event extraction, deduplication. Run by hand or once a day |
+| `agent/` | `create_agent`, tools and output schemas (Pydantic) |
+| `api/` | FastAPI: `POST /chat` with SSE, `POST /outings/{id}/result`, `GET /history` |
 | `web/` | React + Vite, installable on the phone, plan cards following the Claude Design layout |
-| `datos/` | SQLite database: events, sessions, outings and results |
+| `data/` | SQLite database: events, sessions, outings and results |
 | `evals/` | Test cases for extraction and for the agent, with their script |
-| `docs/decisiones/` | One file per decision, in the format of the decisions section |
+| `docs/decisions/` | One file per decision, in the format of the decisions section |
 
 ## PoC design
 
-The reference screens are in `docs/diseno/`. The web app (stage 5) and the schemas (stages 3 and 6) follow them.
+The reference screens are in `docs/design/`. The web app (stage 5) and the schemas (stages 3 and 6) follow them.
 
-- [`planes.png`](diseno/planes.png): chat with the agent's answer.
-- [`como-les-fue.png`](diseno/como-les-fue.png): logging an outing.
+- [`planes.png`](design/planes.png): chat with the agent's answer.
+- [`como-les-fue.png`](design/como-les-fue.png): logging an outing.
 
 ### Plans screen
 - **Header:** "VA" logo, "a dónde vamos?" and a `+` button to start a new request.
@@ -101,10 +101,10 @@ The reference screens are in `docs/diseno/`. The web app (stage 5) and the schem
 - **"O contalo en un audio" (or tell it in a voice note):** audio needs transcription, which is not in the plan. A new decision must be written before implementing it (otherwise it stays out of the PoC).
 - "Guardar" (save) button, magenta.
 
-### What the design requires from the `Recomendacion` schema
-- `perfil`: people, kids' ages, day and time slot, transport, budget cap.
-- `Plan`: title, risk (`bajo | medio | alto`), signals (`a_favor[]`, `en_contra[]`), explanation, duration, total cost, crossing to Santa Fe (and toll).
-- `Paso`: time, name, detail, cost (`gratis | a_la_gorra | pago`, with an approximate amount when paid), `place_id` or `evento_id`.
+### What the design requires from the `Recommendation` schema
+- `profile`: people, kids' ages, day and time slot, transport, budget cap.
+- `Plan`: title, risk (`low | medium | high`), signals (`signals_for[]`, `signals_against[]`), explanation, duration, total cost, crossing to Santa Fe (and toll).
+- `Step`: time, name, detail, cost (`free | pay_what_you_want | paid`, with an approximate amount when paid), `place_id` or `event_id`.
 - The bracketed texts in the design (`[PRESUPUESTO]`, `[$ TOTAL]`, `[PEAJE]`, `[$]`) are data we don't have yet: they are never invented. They come from the request, from Places or from the database, and if there is no data no number is shown.
 
 ## Plan by stages
@@ -113,38 +113,38 @@ Claude Code builds the app one stage at a time: each stage is a branch and a PR,
 
 1. **Repo skeleton.**
    - Create `adonde-vamos` with the architecture folders, `pyproject.toml` (Python 3.12, uv), `web/` with Vite + React + TypeScript, an `.env.example` with no real keys and a `README.md` with the 2019 story and the goal.
-   - Create `CLAUDE.md` with the working rules and `docs/decisiones/` with decisions D-01 to D-10 from this document, one file each.
+   - Create `CLAUDE.md` with the working rules and `docs/decisions/` with decisions D-01 to D-10 from this document, one file each.
    - **Done when:** `uv run pytest` and `npm run build` pass cleanly.
 2. **Event ingestion.**
    - One crawler per source: one agenda from Paraná and one from Santa Fe. Before writing it, check `robots.txt` and whether there is RSS, iCal or open data (D-06).
-   - LLM extraction to the `Evento` schema (title, date, time, venue, city, cost: free, pay-what-you-want or paid, kid-friendly, link to the source).
-   - Deduplication and storage in SQLite. One command: `uv run python -m ingesta.correr`.
-   - **Done when:** there are 30 hand-labeled events in `evals/eventos_esperados.json` and the extraction eval produces its number (validation section).
+   - LLM extraction to the `Event` schema (title, date, time, venue, city, cost: free, pay-what-you-want or paid, kid-friendly, link to the source).
+   - Deduplication and storage in SQLite. One command: `uv run python -m ingestion.run`.
+   - **Done when:** there are 30 hand-labeled events in `evals/expected_events.json` and the extraction eval produces its number (validation section).
 3. **Minimal console agent.**
-   - `create_agent` with the tools `buscar_lugares` (Places, stores only `place_id`) and `buscar_eventos` (SQLite).
-   - Structured output `Recomendacion`: group profile and 1 to 3 plans, each with 1 to 3 steps (D-04).
+   - `create_agent` with the tools `search_places` (Places, stores only `place_id`) and `search_events` (SQLite).
+   - Structured output `Recommendation`: group profile and 1 to 3 plans, each with 1 to 3 steps (D-04).
    - If a key fact about the group is missing, it asks instead of recommending.
-   - **Done when:** `uv run python -m agente.cli "sábado a la tarde, 2 adultos y 2 chicos"` returns JSON valid against the schema.
+   - **Done when:** `uv run python -m agent.cli "sábado a la tarde, 2 adultos y 2 chicos"` returns JSON valid against the schema.
 4. **API.**
-   - FastAPI with `POST /chat` (SSE, with `session_id`), `POST /salidas/{id}/resultado` and `GET /historial`.
+   - FastAPI with `POST /chat` (SSE, with `session_id`), `POST /outings/{id}/result` and `GET /history`.
    - **Done when:** every endpoint has tests with the mocked model, without real calls.
 5. **Web app.**
    - Chat with progressive response, the plan cards from the design (steps with times, cost tag, Santa Fe crossing notice, risk with text) and the List / Map toggle.
    - Installable on the phone (manifest and service worker). Brand colors and logo.
    - **Done when:** the request → plans → pick a plan flow works on the phone against the local API.
 6. **Outing memory.**
-   - "¿Cómo les fue?" screen and tools `registrar_salida` and `historial_salidas`. The agent checks the history before recommending and mentions it if it changes the recommendation.
+   - "¿Cómo les fue?" screen and tools `log_outing` and `outing_history`. The agent checks the history before recommending and mentions it if it changes the recommendation.
    - **Done when:** a test case shows that after logging "nos clavamos por la espera" (it went badly because of the wait) at a venue, that venue drops out of low risk.
 7. **Agent evaluation.**
-   - 10 to 15 requests with expectations checked by code (validation section). One command: `uv run python -m evals.agente`.
-   - **Done when:** the report is generated and saved in `evals/reportes/` with its date.
+   - 10 to 15 requests with expectations checked by code (validation section). One command: `uv run python -m evals.agent`.
+   - **Done when:** the report is generated and saved in `evals/reports/` with its date.
 8. **Published demo.**
    - Deploy of the API and the web app, README with screenshots, how to run it and the eval numbers.
    - **Done when:** there is a link that opens from someone else's phone.
 
 ## Decision log
 
-Each decision records why it was chosen and how we'll know if it was a mistake. Each one is copied to `docs/decisiones/D-XX-<name>.md` with these same fields. A new decision or a change of course is added here before writing code, with the next number; a decision that changes is not deleted: it is marked as superseded and linked to the new one.
+Each decision records why it was chosen and how we'll know if it was a mistake. Each one is copied to `docs/decisions/D-XX-<name>.md` with these same fields. A new decision or a change of course is added here before writing code, with the next number; a decision that changes is not deleted: it is marked as superseded and linked to the new one.
 
 ### D-01 · LangChain with create_agent, no LangGraph
 - **Context:** the flow is ask, search, build plans and answer. The loops that show up (ask for what's missing, relax a constraint) are handled by the agent's own loop.
@@ -160,7 +160,7 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
 
 ### D-03 · Answer in structured blocks, not free text
 - **Context:** in a chat, a list of options is understood at first glance if it looks like cards.
-- **Decision:** the agent returns a schema-validated `Recomendacion`; the web app renders it as cards and text is kept for the intro sentence.
+- **Decision:** the agent returns a schema-validated `Recommendation`; the web app renders it as cards and text is kept for the intro sentence.
 - **Discarded:** text only (hard to compare and to test in code).
 - **Validated by:** zero answers failing the schema in the agent eval.
 
@@ -190,7 +190,7 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
 
 ### D-08 · LLM extraction of events to a fixed schema
 - **Context:** each agenda has a different format and changes it without notice.
-- **Decision:** the raw HTML is stored and a model extracts a schema-validated `Evento`; then duplicates across sources are removed.
+- **Decision:** the raw HTML is stored and a model extracts a schema-validated `Event`; then duplicates across sources are removed.
 - **Discarded:** hand-written CSS selectors per site (they break on every redesign).
 - **Validated by:** the eval against 30 hand-labeled events. Plus an alert if a source returns zero events.
 
@@ -210,13 +210,29 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
 - **Context:** the plan calls for one branch and PR per stage but doesn't say against which branch. Pablo wants `main` to reflect only published versions.
 - **Decision:**
   - `main` holds only releases. Every merge to `main` gets a `vX.Y.Z` tag and a GitHub release with notes.
-  - `dev` is the integration branch. Each stage branches off `dev` as `etapa-N-<name>` and comes back through a PR.
+  - `dev` is the integration branch. Each stage branches off `dev` as `stage-N-<name>` and comes back through a PR.
   - A release is a PR from `dev` to `main`, followed by the tag.
+  - Stage PRs go into `dev` with squash (one commit per stage); releases go into `main` with a merge commit, so `dev` and `main` don't diverge. The repo ruleset only allows merge and squash.
   - Semantic versioning while it's a PoC: `0.N.0` when stage N closes, `0.N.1`, `0.N.2`… for fixes, and `1.0.0` with the published demo (stage 8).
   - Exception: the initial commit goes straight to `main` and `dev` branches off it.
   - Commits and PRs without AI authorship lines (`Co-Authored-By: Claude…`, "Generated with Claude Code").
 - **Discarded:** `main` only with PRs (mixes what's published with work in progress); full git-flow with `release/*` and `hotfix/*` branches (too much ceremony for one person).
 - **Revisit if:** keeping `dev` and `main` in sync costs more than it gives, for example if every stage always ends in a release.
+
+### D-12 · Official documentation for the API and official LangChain APIs for the agent
+- **Context:** Pablo wants the API and the agent built and documented the standard way, so anyone who knows FastAPI or LangChain can read them without learning house conventions.
+- **Decision:**
+  - **API:** the documentation is the OpenAPI that FastAPI generates, served at `/docs` (Swagger UI) and `/redoc`. They stay enabled in every environment, including the published demo, so the project's web app and README can link to them. Every endpoint declares Pydantic request and response models, `summary`, `description`, `tags` and its error responses. The schema is exported to `docs/api/openapi.json`; a test fails if the file is out of date. The SSE events of `POST /chat` are Pydantic models too, referenced in the endpoint description, because OpenAPI can't describe a stream.
+  - **Agent:** built as the LangChain v1 docs describe: `create_agent` from `langchain.agents`, the model as a `"provider:model"` string, tools with the `@tool` decorator, typed arguments and a docstring (the docstring is what the model reads), and `response_format=Recommendation` read from `result["structured_response"]`. Every schema field has a `Field(description=...)`. Before writing agent code, check the current official docs instead of relying on memory.
+- **Discarded:** hand-written API docs (they drift from the code); a custom agent loop, or legacy APIs such as `AgentExecutor`, `initialize_agent` or `langgraph.prebuilt.create_react_agent` (replaced by `create_agent` in v1).
+- **Validated by:** a test that compares `docs/api/openapi.json` with `app.openapi()`; a test that every tool has a docstring and every `Recommendation` field has a description.
+- **Revisit if:** the SSE events need richer documentation than the endpoint description gives (for example, AsyncAPI).
+
+### D-13 · All code in English; the UI in Spanish
+- **Context:** the repo is a portfolio piece, read by people who don't speak Spanish. Folder names like `ingesta/` or `datos/` meant nothing to them, and the earlier rule (Spanish for the domain, English for the framework) mixed both languages in every file.
+- **Decision:** everything in code is in English: folders, modules, classes, functions, tools, endpoints, database tables, file names and branch names (`stage-N-<name>`). The UI text is in Spanish, because the users are in Paraná and Santa Fe. The plan stays bilingual. Supersedes the "Spanish for the domain" working rule.
+- **Discarded:** keeping Spanish folder names with a README per folder as translation (the reader depends on opening each README); renaming only the folders (leaves a mix inside the code).
+- **Revisit if:** a Spanish domain term has no faithful English equivalent; then keep the Spanish word in the code and explain it in the glossary.
 
 ### Pending decisions
 - Which model to use for the agent and which for extraction (decided in stage 2 with the eval in hand, comparing cost and accuracy).
@@ -224,14 +240,14 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
 
 ## How we validate
 
-Two evals run with one command each and leave a dated report in `evals/reportes/`. The thresholds are initial targets: if a threshold turns out to be wrong, it is changed with a new decision, not silently.
+Two evals run with one command each and leave a dated report in `evals/reports/`. The thresholds are initial targets: if a threshold turns out to be wrong, it is changed with a new decision, not silently.
 
 | What is measured | Data | How it's checked | Initial target |
 |---|---|---|---|
 | Extraction: correct date and time | 30 hand-labeled events | Exact match with expected | 90% or more |
 | Extraction: cost correctly classified (free, pay-what-you-want, paid) | The same 30 | Exact match | 85% or more |
 | Extraction: duplicates across sources | Hand-marked pairs | How many remain unmerged | None |
-| Agent: valid answer | 10 to 15 requests | Validates against the `Recomendacion` schema | 100% |
+| Agent: valid answer | 10 to 15 requests | Validates against the `Recommendation` schema | 100% |
 | Agent: respects constraints | The same requests | Budget, city and date of the request; no expired events | 100% |
 | Agent: number of steps | Requests asking for something short or free | At least one one-step plan | 100% |
 | Agent: asks when data is missing | Deliberately incomplete requests | Returns a question, not plans | 100% |

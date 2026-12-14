@@ -14,8 +14,8 @@ node_modules/
 web/dist/
 
 # Datos generados
-datos/*.db
-datos/*.db-*
+data/*.db
+data/*.db-*
 
 # Editor / SO
 .vscode/

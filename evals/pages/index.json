@@ -1,0 +1,62 @@
+[
+  {
+    "page": "sf-1",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/eventos/"
+  },
+  {
+    "page": "sf-2",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/eventos/?pno=2"
+  },
+  {
+    "page": "pr-00",
+    "city": "parana",
+    "url": "https://www.parana.gob.ar/landingsagenda/galeria-de-fotos-del-teatro-3-de-febrero"
+  },
+  {
+    "page": "pr-03",
+    "city": "parana",
+    "url": "https://www.parana.gob.ar/landingsagenda/adorable-puente"
+  },
+  {
+    "page": "pr-04",
+    "city": "parana",
+    "url": "https://www.parana.gob.ar/landingsagenda/de-ensueno-y-pasion-1"
+  },
+  {
+    "page": "pr-05",
+    "city": "parana",
+    "url": "https://www.parana.gob.ar/landingsagenda/concierto-navideno-coro"
+  },
+  {
+    "page": "pr-06",
+    "city": "parana",
+    "url": "https://www.parana.gob.ar/landingsagenda/muestra-de-danza-estudio-de-arte-carla-tista-1"
+  },
+  {
+    "page": "pr-07",
+    "city": "parana",
+    "url": "https://www.parana.gob.ar/landingsagenda/feria-honoria-bustos-edicion-navidad-1"
+  },
+  {
+    "page": "pr-08",
+    "city": "parana",
+    "url": "https://www.parana.gob.ar/landingsagenda/varietales-presenta-quinta-frecuencia-1"
+  },
+  {
+    "page": "pr-09",
+    "city": "parana",
+    "url": "https://www.parana.gob.ar/landingsagenda/la-ciudad-baila-division-x-1"
+  },
+  {
+    "page": "pr-10",
+    "city": "parana",
+    "url": "https://www.parana.gob.ar/landingsagenda/nocturna-vocal-2a-edicion-musica-de-pelicula-1"
+  },
+  {
+    "page": "pr-11",
+    "city": "parana",
+    "url": "https://www.parana.gob.ar/landingsagenda/muestra-anual-de-danzas-instituto-pirouette-1"
+  }
+]

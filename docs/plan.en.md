@@ -195,6 +195,7 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
 - **Validated by:** the eval against 30 hand-labeled events. Plus an alert if a source returns zero events.
 
 ### D-09 · SQLite as the only database
+- **Status:** partially superseded by D-19 (Postgres on Supabase for the published demo; SQLite stays for local work).
 - **Context:** it's a proof of concept with a single user at a time.
 - **Decision:** one SQLite file for events, sessions, outings and results.
 - **Discarded:** Postgres or a vector database (no problem needs them yet).
@@ -234,9 +235,63 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
 - **Discarded:** keeping Spanish folder names with a README per folder as translation (the reader depends on opening each README); renaming only the folders (leaves a mix inside the code).
 - **Revisit if:** a Spanish domain term has no faithful English equivalent; then keep the Spanish word in the code and explain it in the glossary.
 
+### D-14 · Event sources: the municipal agendas of Santa Fe and Paraná
+- **Context:** D-06 calls for one agenda per city, preferring RSS, iCal or open data. Checked on 2026-12-14:
+  - **Santa Fe:** `agenda.santafeciudad.gov.ar` (WordPress). `robots.txt` only blocks `/wp-admin/`. The RSS feed holds only the WordPress sample post, the events REST route answers 401, and there is no iCal. The data is current (with years), and each card has title, dates, time, venue, category and cost ("Gratuito" or "Arancelado", no amounts). The `/eventos/` listing has about 4 pages (`?pno=N`).
+  - **Paraná:** `www.parana.gob.ar/agenda`. `robots.txt` has no rules, only a content-signals block with no values set. The RSS feed is news, not events, and the open data portal has no events dataset. The listing has 2 pages mixing past and upcoming events. Each event has a detail page (`/landingsagenda/<slug>`) with day, time, venue and address, organizer and a free-text price. Dates have no year.
+- **Decision:** crawl the HTML of those two agendas:
+  - Santa Fe: every page of `/eventos/`;
+  - Paraná: every page of `/agenda` plus each event's detail page.
+  - Rules: one pass per day; an identifying user agent with the repo URL; check `robots.txt` and the content signals on every pass, and stop if a signal forbids AI use (`ai-input=no`); a pause between requests; always store and show the source link.
+  - For Paraná, the year is the one (last, this or next) where that day and month fall on the stated weekday, closest to today. Code checks it, not the model: "Jueves 10 de diciembre" seen on 14/12/2026 is 2026, even though it already happened.
+- **Discarded:** the Santa Fe REST API (needs credentials); the Paraná news RSS (events are buried in news prose); news outlets that republish the agendas (secondhand and less structured); the provincial culture sites (they overlap with the municipal agendas).
+- **Revisit if:** a site adds a restriction in `robots.txt` or in its content signals, publishes a feed or an open dataset, or the municipal-only bias (mostly free and official events) makes the plans poor.
+
+### D-15 · Libraries for ingestion
+- **Context:** stage 2 needs an HTTP client, HTML cleanup, the event schema, an LLM call with structured output and time zones. None of these libraries was in the plan.
+- **Decision:**
+  - `pydantic` for the `Event` schema (the plan already names it for schemas);
+  - `httpx` for HTTP: the modern standard client, with a mock transport so `pytest` never goes online;
+  - `beautifulsoup4` to strip scripts, styles and menus generically before calling the model, with no per-site selectors (D-08), to save tokens;
+  - `langchain-anthropic` with `init_chat_model("anthropic:<model>").with_structured_output(Event)` (D-12);
+  - `tzdata`, because Python on Windows ships without the time zone database;
+  - `robots.txt` is read with the standard library's `urllib.robotparser`.
+- **Discarded:** `requests` (no built-in mock transport); `scrapy` (a whole framework for about 23 pages a day); `selectolax` or `lxml` alone (faster, but less known, and speed doesn't matter here).
+- **Revisit if:** a source starts rendering its events with JavaScript, which would need a headless browser.
+
+### D-16 · LangSmith tracing, optional and off by default
+- **Context:** to debug extraction and the agent, it helps to see each model call: input, output, tokens, cost and time. LangChain sends traces to LangSmith with environment variables only, no code.
+- **Decision:** `LANGSMITH_TRACING`, `LANGSMITH_API_KEY` and `LANGSMITH_PROJECT` in `.env`, with tracing off by default. It is turned on to debug or to review an eval. What gets traced (agenda HTML, user requests) is stored on LangSmith's servers.
+- **Discarded:** our own logging of every call (reinvents what LangSmith gives); OpenTelemetry (needs a backend we don't have).
+- **Revisit if:** user requests include personal data that shouldn't leave our infrastructure.
+
+### D-17 · Claude Haiku 5.5 as the default model
+- **Context:** the pending decision was which model to use for extraction and for the agent. Pablo has used Haiku with good prompts at a very low cost, and the tasks are narrow: extract fields and build plans from a few tools.
+- **Decision:** `claude-haiku-5-5` for extraction and for the agent. The extraction eval confirms it: if it misses the targets (date and time ≥ 90%, cost ≥ 85%), try `claude-sonnet-5-5` and record the change as a new decision. The model ID lives in configuration, not in code.
+- **Discarded:** starting with a larger model "just in case" (more cost without evidence that it's needed); comparing three models up front (spends on evals before there's a reason).
+- **Validated by:** the extraction eval (stage 2) and the agent eval (stage 7).
+
+### D-18 · Safeguards: the agent only talks about outings
+- **Context:** a public chat will get requests to write code, discuss philosophy, or ignore its instructions. Each one costs money and can make the app say things it shouldn't.
+- **Decision:** five layers, built with LangChain v1 middleware (D-12):
+  1. **Topic gate:** a `before_agent` middleware asks Haiku to classify the request (an outing in Paraná or Santa Fe, or not). Off-topic requests get a fixed reply and end there, with no agent run and no tool calls.
+  2. **Schema-bound answer:** the agent can only return a `Recommendation` (plans, a question, or out of scope). The only free text is a short intro with a maximum length (D-03).
+  3. **Per-request caps:** `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`, a maximum length for the user message, and a bounded `max_tokens`.
+  4. **API limits (stage 4):** requests per session and IP, plus a monthly spend limit set in the Anthropic console.
+  5. **Crawled text is data:** event text reaches the model marked as event content, and tools return schema fields only, never loose text.
+  - If Anthropic's safety filter refuses a request (`stop_reason: "refusal"`; Haiku has no automatic fallback), the user gets the same fixed reply.
+- **Discarded:** relying on the system prompt alone (easy to get around); an external moderation service (another dependency for a problem the topic gate covers).
+- **Validated by:** off-topic and manipulation requests in the agent eval (stage 7), all of which must end as out of scope. Target: 100%.
+
+### D-19 · Supabase (Postgres) as the database of the published demo
+- **Context:** D-09 said to revisit SQLite if the deploy has no persistent disk. Pablo has no server of his own, and Supabase is easy to set up.
+- **Decision:** in stage 8, the database moves to Supabase (Postgres). Until then, SQLite for local work and tests. From now on, SQL is written so it runs on both (for example `INSERT … ON CONFLICT`, not `INSERT OR REPLACE`), and all database access lives in one module, so the switch touches only that module. Partially supersedes D-09 (SQLite stays for local work).
+- **Discarded:** a server with a persistent disk (Pablo has none); Turso (hosted SQLite: less code to change, but less known than Supabase).
+- **Revisit if:** the Supabase free tier gets in the way, for example by pausing the project after a period without use.
+
 ### Pending decisions
-- Which model to use for the agent and which for extraction (decided in stage 2 with the eval in hand, comparing cost and accuracy).
-- Where to deploy (stage 8).
+- ~~Which model to use for the agent and which for extraction.~~ Decided in D-17.
+- Where to deploy the API and the web app (stage 8). The database is decided in D-19.
 
 ## How we validate
 
@@ -269,4 +324,4 @@ Beyond the numbers, Pablo uses the app on real outings and logs how they went. T
 
 Open questions:
 - Does the price gap for eating out between Paraná and Santa Fe still exist? It's a 2019 data point. Until it's verified, the agent doesn't claim it.
-- Which two agendas do we use? Decided at the start of stage 2.
+- ~~Which two agendas do we use?~~ Decided in D-14.

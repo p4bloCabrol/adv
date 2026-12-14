@@ -8,6 +8,7 @@ events raises an alert and makes the command exit with an error (D-08).
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import sys
 from collections.abc import Callable
@@ -44,10 +45,13 @@ def run_source(
 ) -> SourceResult:
     pages = walk(source, fetch)
     events = []
+    folder = raw_dir / now.date().isoformat() / source.name if raw_dir is not None else None
+    if folder is not None:
+        folder.mkdir(parents=True, exist_ok=True)
+        manifest = {f"{index:03d}.html": page.url for index, page in enumerate(pages)}
+        (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     for index, page in enumerate(pages):
-        if raw_dir is not None:
-            folder = raw_dir / now.date().isoformat() / source.name
-            folder.mkdir(parents=True, exist_ok=True)
+        if folder is not None:
             (folder / f"{index:03d}.html").write_text(page.html, encoding="utf-8")
         text = html_to_text(page.html, page.url)
         events += extract_events(model, text, page.url, source.city, now.date())

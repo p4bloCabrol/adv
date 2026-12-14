@@ -1,6 +1,7 @@
 """Extraction, storage and the daily pass, with a fake model: no network, no cost."""
 
 import datetime as dt
+import json
 
 from langchain_core.exceptions import OutputParserException
 
@@ -71,6 +72,14 @@ def test_save_is_an_upsert_keyed_by_city_date_and_title() -> None:
     assert rows[0]["last_seen"] == "2026-12-15T06:00:00"
 
 
+def test_several_functions_of_one_show_are_kept_apart() -> None:
+    # Found in the first real pass: "a las 17, 19 y 21 horas" collapsed into one row.
+    connection = store.connect(":memory:")
+    functions = [make_event(start_time=dt.time(h, 0)) for h in (17, 19, 21)]
+    store.save_events(connection, functions, "parana_municipal", "parana", dt.datetime(2026, 12, 14))
+    assert store.count_events(connection) == 3
+
+
 def test_same_title_in_another_city_is_another_event() -> None:
     connection = store.connect(":memory:")
     seen = dt.datetime(2026, 12, 14)
@@ -92,5 +101,9 @@ def test_run_source_end_to_end_with_fakes(tmp_path) -> None:
 
     assert (result.pages, result.events) == (1, 1)
     assert store.count_events(connection, "parana_municipal") == 1
-    assert (tmp_path / "2026-12-14" / "parana_municipal" / "000.html").exists()
+    folder = tmp_path / "2026-12-14" / "parana_municipal"
+    assert (folder / "000.html").exists()
+    assert json.loads((folder / "manifest.json").read_text()) == {
+        "000.html": "https://www.parana.gob.ar/landingsagenda/concierto-de-coro"
+    }
     assert "Concierto de coro" in model.calls[0][1]["content"]

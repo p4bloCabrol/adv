@@ -13,7 +13,10 @@ from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 
 _DROP_TAGS = ["script", "style", "noscript", "svg", "form", "header", "footer", "nav", "iframe"]
-_SHARE_HOSTS = ("facebook.", "twitter.", "x.com", "whatsapp.", "linkedin.", "t.me", "mailto:")
+_SHARE_HOSTS = (
+    "facebook.", "twitter.", "x.com", "whatsapp.", "wa.me", "linkedin.", "t.me", "telegram.",
+    "mailto:", "tel:", "/cdn-cgi/",
+)
 
 
 def html_to_text(html: str, base_url: str) -> str:
@@ -23,7 +26,9 @@ def html_to_text(html: str, base_url: str) -> str:
     for link in soup.find_all("a"):
         href = link.get("href", "")
         text = link.get_text(" ", strip=True)
-        if not href or href.startswith("#") or any(host in href for host in _SHARE_HOSTS):
+        if not text:  # image-only links carry nothing the model can use
+            link.decompose()
+        elif not href or href.startswith("#") or any(host in href for host in _SHARE_HOSTS):
             link.replace_with(text)
         else:
             link.replace_with(f"{text} <{urljoin(base_url, href)}>")

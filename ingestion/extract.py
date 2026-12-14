@@ -29,6 +29,8 @@ Rules:
 - Dates in the text are in Spanish. Times like "21 horas" or "9:00 pm" go to 24h format.
 - An event with a date range ("23 octubre, 2026 - 7 febrero, 2027") has start_date and end_date.
 - "Todo el día" means all_day=true and no start_time.
+- A show with several functions on the same day ("a las 17, 19 y 21 horas") is one event
+  per function: same title and date, each with its own start_time.
 - source_url must be the event's own page, copied from the <URL> after its title.
   If the page is itself the event's page, use the page URL.
 """

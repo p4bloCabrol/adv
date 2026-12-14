@@ -26,6 +26,8 @@
 
 - `uv run pytest`: Python tests (mocked model only, no paid calls). Python 3.12, managed by uv.
 - `cd web && npm run build`: type-check and build the web app.
+- `uv run python -m ingestion.run`: the daily ingestion pass (real sites, real model: at most once a day, D-14).
+- `uv run python -m evals.extraction`: extraction eval with the real model (costs money: run by hand).
 - Python packages live at the repo root (no `src/`), so the plan's `python -m ingestion.run`-style commands work as written.
 
 ## Git (D-11)

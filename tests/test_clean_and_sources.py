@@ -28,6 +28,19 @@ def test_html_to_text_drops_noise_and_keeps_absolute_links() -> None:
         assert noise not in text
 
 
+def test_html_to_text_drops_empty_links_and_contact_widgets() -> None:
+    html = (
+        '<a href="/uploads/a.jpg"><img src="a.jpg"></a>'
+        '<a href="https://wa.me/+5434351">147</a>'
+        '<a href="https://telegram.me/share/url?u=x">Telegram</a>'
+        '<a href="/cdn-cgi/l/email-protection#abc">mail</a>'
+        "<p>Concierto</p>"
+    )
+    text = html_to_text(html, "https://www.parana.gob.ar/landingsagenda/x")
+    assert "uploads" not in text and "wa.me" not in text and "cdn-cgi" not in text
+    assert "Concierto" in text
+
+
 def fake_fetch(pages: dict[str, str]):
     requested: list[str] = []
 

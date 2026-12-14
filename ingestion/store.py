@@ -64,8 +64,13 @@ def normalize(text: str) -> str:
 
 
 def dedupe_key(event: Event, city: str) -> str:
-    """Same title, same first day, same city: the same event, whichever page it came from."""
-    return f"{city}|{event.start_date.isoformat()}|{normalize(event.title)}"
+    """Same city, day, start time and title: the same event, whichever page it came from.
+
+    The start time is part of the key because one show can have several functions the same
+    day ("a las 17, 19 y 21 horas"): those are separate events, not duplicates.
+    """
+    start_time = event.start_time.isoformat(timespec="minutes") if event.start_time else ""
+    return f"{city}|{event.start_date.isoformat()}|{start_time}|{normalize(event.title)}"
 
 
 def connect(path: str | None = None) -> sqlite3.Connection:

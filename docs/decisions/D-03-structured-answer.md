@@ -3,7 +3,7 @@
 **Status:** accepted · 2026-12-14
 
 - **Context:** in a chat, a list of options is understood at first glance if it looks like cards.
-- **Decision:** the agent returns a schema-validated `Recomendacion`; the web app renders it as cards and text is kept for the intro sentence.
+- **Decision:** the agent returns a schema-validated `Recommendation`; the web app renders it as cards and text is kept for the intro sentence.
 - **Discarded:** text only (hard to compare and to test in code).
 - **Validated by:** zero answers failing the schema in the agent eval.
 

@@ -3,7 +3,7 @@
 **Status:** accepted · 2026-12-14
 
 - **Context:** each agenda has a different format and changes it without notice.
-- **Decision:** the raw HTML is stored and a model extracts a schema-validated `Evento`; then duplicates across sources are removed.
+- **Decision:** the raw HTML is stored and a model extracts a schema-validated `Event`; then duplicates across sources are removed.
 - **Discarded:** hand-written CSS selectors per site (they break on every redesign).
 - **Validated by:** the eval against 30 hand-labeled events. Plus an alert if a source returns zero events.
 

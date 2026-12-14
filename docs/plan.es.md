@@ -8,12 +8,12 @@
 
 - Este documento manda. Si algo del código contradice una decisión, se para y se pregunta.
 - Una etapa por vez, en orden. Cada etapa en su rama, que sale de `dev`, y su PR contra `dev`; al terminarla, frenar y esperar la revisión de Pablo. A `main` solo se llega con un release (D-11).
-- Antes de introducir una librería, una fuente de datos o un cambio de arquitectura que no esté en este documento, escribir la decisión en `docs/decisiones/` con el formato de abajo y pedir el visto bueno.
+- Antes de introducir una librería, una fuente de datos o un cambio de arquitectura que no esté en este documento, escribir la decisión en `docs/decisions/` con el formato de abajo y pedir el visto bueno.
 - Ningún criterio de terminado se da por cumplido sin correr el comando que lo prueba y mostrar la salida.
 - Nada de claves en el repo: todo por variables de entorno, con `.env.example` documentado.
 - No guardar reseñas ni datos de Google más allá del `place_id`.
 - Respetar `robots.txt` y los términos de cada sitio que se rastrea, con una pasada por día como máximo.
-- Código y nombres en español para el dominio (`Plan`, `Paso`, `Evento`); en inglés lo que es del framework.
+- Todo el código en inglés, también los nombres del dominio (`Plan`, `Step`, `Event`); los textos de la interfaz en español (D-13).
 
 ## Objetivo y alcance
 
@@ -45,35 +45,35 @@ Hay dos caminos separados: la carga de eventos corre sola una vez por día, y el
 ```
 Carga diaria (fuera de línea)
   agenda Paraná ─┐
-                 ├─> rastreador ─> HTML crudo ─> extracción LLM (Evento) ─> dedupe ─> SQLite
+                 ├─> rastreador ─> HTML crudo ─> extracción LLM (Event) ─> dedupe ─> SQLite
   agenda Santa Fe┘
 
 Por pedido
   web (PWA) ─> POST /chat (SSE) ─> agente (create_agent)
-                                     ├─ buscar_eventos   ─> SQLite
-                                     ├─ buscar_lugares   ─> Google Places (solo place_id guardado)
-                                     └─ historial_salidas / registrar_salida ─> SQLite
-                                   <─ Recomendacion (esquema) ─> tarjetas de plan
+                                     ├─ search_events   ─> SQLite
+                                     ├─ search_places   ─> Google Places (solo place_id guardado)
+                                     └─ outing_history / log_outing ─> SQLite
+                                   <─ Recommendation (esquema) ─> tarjetas de plan
 ```
 
 Estructura del repo `adonde-vamos`:
 
 | Carpeta | Qué contiene |
 |---|---|
-| `ingesta/` | Rastreador por fuente, extracción de eventos con LLM, eliminación de duplicados. Se corre a mano o una vez por día |
-| `agente/` | `create_agent`, herramientas y esquemas de salida (Pydantic) |
-| `api/` | FastAPI: `POST /chat` con SSE, `POST /salidas/{id}/resultado`, `GET /historial` |
+| `ingestion/` | Rastreador por fuente, extracción de eventos con LLM, eliminación de duplicados. Se corre a mano o una vez por día |
+| `agent/` | `create_agent`, herramientas y esquemas de salida (Pydantic) |
+| `api/` | FastAPI: `POST /chat` con SSE, `POST /outings/{id}/result`, `GET /history` |
 | `web/` | React + Vite, instalable en el celular, tarjetas de planes según el diseño de Claude Design |
-| `datos/` | Base SQLite: eventos, sesiones, salidas y resultados |
+| `data/` | Base SQLite: eventos, sesiones, salidas y resultados |
 | `evals/` | Casos de prueba de la extracción y del agente, con su script |
-| `docs/decisiones/` | Un archivo por decisión, con el formato de la sección de decisiones |
+| `docs/decisions/` | Un archivo por decisión, con el formato de la sección de decisiones |
 
 ## Diseño de la PoC
 
-Las pantallas de referencia están en `docs/diseno/`. La web (etapa 5) y los esquemas (etapas 3 y 6) se ajustan a ellas.
+Las pantallas de referencia están en `docs/design/`. La web (etapa 5) y los esquemas (etapas 3 y 6) se ajustan a ellas.
 
-- [`planes.png`](diseno/planes.png): chat con la respuesta del agente.
-- [`como-les-fue.png`](diseno/como-les-fue.png): registro de la salida.
+- [`planes.png`](design/planes.png): chat con la respuesta del agente.
+- [`como-les-fue.png`](design/como-les-fue.png): registro de la salida.
 
 ### Pantalla de planes
 - **Encabezado:** logo "VA", "a dónde vamos?" y un botón `+` para empezar un pedido nuevo.
@@ -99,10 +99,10 @@ Las pantallas de referencia están en `docs/diseno/`. La web (etapa 5) y los esq
 - **"O contalo en un audio"**: el audio necesita transcripción, que no está en el plan. Antes de implementarlo hay que escribir una decisión nueva (si no, queda fuera de la PoC).
 - Botón "Guardar" (magenta).
 
-### Lo que el diseño le pide al esquema `Recomendacion`
-- `perfil`: personas, edades de los chicos, día y franja, movilidad, tope de presupuesto.
-- `Plan`: título, riesgo (`bajo | medio | alto`), señales (`a_favor[]`, `en_contra[]`), explicación, duración, costo total, cruce a Santa Fe (y peaje).
-- `Paso`: hora, nombre, detalle, costo (`gratis | a_la_gorra | pago`, con un monto aproximado si es pago), `place_id` o `evento_id`.
+### Lo que el diseño le pide al esquema `Recommendation`
+- `profile`: personas, edades de los chicos, día y franja, movilidad, tope de presupuesto.
+- `Plan`: título, riesgo (`low | medium | high`), señales (`signals_for[]`, `signals_against[]`), explicación, duración, costo total, cruce a Santa Fe (y peaje).
+- `Step`: hora, nombre, detalle, costo (`free | pay_what_you_want | paid`, con un monto aproximado si es pago), `place_id` o `event_id`.
 - Los textos entre corchetes del diseño (`[PRESUPUESTO]`, `[$ TOTAL]`, `[PEAJE]`, `[$]`) son datos que todavía no tenemos: no se inventan. Salen del pedido, de Places o de la base, y si no hay dato no se muestra un número.
 
 ## Plan por etapas
@@ -111,38 +111,38 @@ Claude Code construye la app de a una etapa por vez: cada etapa es una rama y un
 
 1. **Esqueleto del repo.**
    - Crear `adonde-vamos` con las carpetas de la arquitectura, `pyproject.toml` (Python 3.12, uv), `web/` con Vite + React + TypeScript, `.env.example` sin claves reales y un `README.md` con la historia de 2019 y el objetivo.
-   - Crear `CLAUDE.md` con las reglas de trabajo y `docs/decisiones/` con las decisiones D-01 a D-10 de este documento, un archivo cada una.
+   - Crear `CLAUDE.md` con las reglas de trabajo y `docs/decisions/` con las decisiones D-01 a D-10 de este documento, un archivo cada una.
    - **Terminado cuando:** `uv run pytest` y `npm run build` pasan en limpio.
 2. **Ingesta de eventos.**
    - Un rastreador por fuente: una agenda de Paraná y una de Santa Fe. Antes de escribirlo, revisar `robots.txt` y si hay RSS, iCal o datos abiertos (D-06).
-   - Extracción con LLM al esquema `Evento` (título, fecha, hora, lugar, ciudad, costo: gratis, a la gorra o pago, apto para chicos, link a la fuente).
-   - Eliminación de duplicados y guardado en SQLite. Un comando: `uv run python -m ingesta.correr`.
-   - **Terminado cuando:** hay 30 eventos cargados a mano en `evals/eventos_esperados.json` y la evaluación de extracción da su número (sección de validación).
+   - Extracción con LLM al esquema `Event` (título, fecha, hora, lugar, ciudad, costo: gratis, a la gorra o pago, apto para chicos, link a la fuente).
+   - Eliminación de duplicados y guardado en SQLite. Un comando: `uv run python -m ingestion.run`.
+   - **Terminado cuando:** hay 30 eventos cargados a mano en `evals/expected_events.json` y la evaluación de extracción da su número (sección de validación).
 3. **Agente mínimo por consola.**
-   - `create_agent` con las herramientas `buscar_lugares` (Places, solo guarda `place_id`) y `buscar_eventos` (SQLite).
-   - Salida estructurada `Recomendacion`: perfil del grupo y de 1 a 3 planes, cada uno con 1 a 3 pasos (D-04).
+   - `create_agent` con las herramientas `search_places` (Places, solo guarda `place_id`) y `search_events` (SQLite).
+   - Salida estructurada `Recommendation`: perfil del grupo y de 1 a 3 planes, cada uno con 1 a 3 pasos (D-04).
    - Si falta un dato clave del grupo, pregunta en vez de recomendar.
-   - **Terminado cuando:** `uv run python -m agente.cli "sábado a la tarde, 2 adultos y 2 chicos"` devuelve JSON válido contra el esquema.
+   - **Terminado cuando:** `uv run python -m agent.cli "sábado a la tarde, 2 adultos y 2 chicos"` devuelve JSON válido contra el esquema.
 4. **API.**
-   - FastAPI con `POST /chat` (SSE, con `session_id`), `POST /salidas/{id}/resultado` y `GET /historial`.
+   - FastAPI con `POST /chat` (SSE, con `session_id`), `POST /outings/{id}/result` y `GET /history`.
    - **Terminado cuando:** hay pruebas de cada endpoint con el modelo simulado, sin llamadas reales.
 5. **Web app.**
    - Chat con respuesta progresiva, las tarjetas de plan del diseño (pasos con horario, etiqueta de costo, aviso de cruce a Santa Fe, riesgo con texto) y el selector Lista / Mapa.
    - Instalable en el celular (manifest y service worker). Colores y logo de la marca.
    - **Terminado cuando:** el flujo pedido → planes → elegir plan funciona en el celular contra la API local.
 6. **Memoria de salidas.**
-   - Pantalla "¿Cómo les fue?" y herramientas `registrar_salida` e `historial_salidas`. El agente consulta el historial antes de recomendar y lo menciona si cambia la recomendación.
+   - Pantalla "¿Cómo les fue?" y herramientas `log_outing` e `outing_history`. El agente consulta el historial antes de recomendar y lo menciona si cambia la recomendación.
    - **Terminado cuando:** un caso de prueba muestra que después de registrar "nos clavamos por la espera" en un lugar, ese lugar baja de riesgo bajo.
 7. **Evaluación del agente.**
-   - Entre 10 y 15 pedidos con expectativas que se verifican por código (sección de validación). Un comando: `uv run python -m evals.agente`.
-   - **Terminado cuando:** el reporte se genera y queda guardado en `evals/reportes/` con fecha.
+   - Entre 10 y 15 pedidos con expectativas que se verifican por código (sección de validación). Un comando: `uv run python -m evals.agent`.
+   - **Terminado cuando:** el reporte se genera y queda guardado en `evals/reports/` con fecha.
 8. **Demo publicada.**
    - Deploy de la API y de la web, README con capturas, cómo correrlo y los números de las evaluaciones.
    - **Terminado cuando:** hay un link que se puede abrir desde el celular de otra persona.
 
 ## Registro de decisiones
 
-Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error. Cada una se copia a `docs/decisiones/D-XX-<nombre>.md` con estos mismos campos. Una decisión nueva o un cambio de rumbo se agrega acá antes de escribir código, con el número siguiente; una decisión que se cambia no se borra: se marca como reemplazada y se enlaza la nueva.
+Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error. Cada una se copia a `docs/decisions/D-XX-<name>.md` con estos mismos campos. Una decisión nueva o un cambio de rumbo se agrega acá antes de escribir código, con el número siguiente; una decisión que se cambia no se borra: se marca como reemplazada y se enlaza la nueva.
 
 ### D-01 · LangChain con create_agent, sin LangGraph
 - **Contexto:** el flujo es pedir, buscar, armar planes y responder. Los ciclos que aparecen (preguntar lo que falta, aflojar una restricción) los resuelve el propio ciclo del agente.
@@ -158,7 +158,7 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 
 ### D-03 · Respuesta en bloques estructurados, no en texto libre
 - **Contexto:** en un chat, una lista de opciones se entiende a la primera si se ve como tarjetas.
-- **Decisión:** el agente devuelve una `Recomendacion` validada por esquema; la web la dibuja como tarjetas y el texto queda para la frase de introducción.
+- **Decisión:** el agente devuelve una `Recommendation` validada por esquema; la web la dibuja como tarjetas y el texto queda para la frase de introducción.
 - **Descartado:** solo texto (difícil de comparar y de probar por código).
 - **Se valida con:** cero respuestas que no pasen el esquema en la evaluación del agente.
 
@@ -188,7 +188,7 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 
 ### D-08 · Extracción de eventos con LLM a un esquema fijo
 - **Contexto:** cada agenda tiene otro formato y lo cambia sin avisar.
-- **Decisión:** el HTML crudo se guarda y un modelo extrae `Evento` validado por esquema; luego se eliminan los duplicados entre fuentes.
+- **Decisión:** el HTML crudo se guarda y un modelo extrae `Event` validado por esquema; luego se eliminan los duplicados entre fuentes.
 - **Descartado:** selectores CSS escritos a mano por sitio (se rompen en cada rediseño).
 - **Se valida con:** la evaluación contra 30 eventos cargados a mano. Además, una alerta si una fuente devuelve cero eventos.
 
@@ -208,7 +208,7 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 - **Contexto:** el plan pide una rama y un PR por etapa, pero no dice contra qué rama. Pablo quiere que `main` refleje solo versiones publicadas.
 - **Decisión:**
   - `main` tiene solo releases. Cada merge a `main` lleva un tag `vX.Y.Z` y un release en GitHub con las notas.
-  - `dev` es la rama de integración. Cada etapa sale de `dev` como `etapa-N-<nombre>` y vuelve por PR.
+  - `dev` es la rama de integración. Cada etapa sale de `dev` como `stage-N-<name>` y vuelve por PR.
   - Un release es un PR de `dev` a `main`, seguido del tag.
   - Los PRs de etapa entran a `dev` con squash (un commit por etapa); los releases entran a `main` con merge commit, para que `dev` y `main` no se separen. El ruleset del repo solo permite merge y squash.
   - Versionado semántico mientras sea PoC: `0.N.0` al cerrar la etapa N, `0.N.1`, `0.N.2`… para arreglos, y `1.0.0` con la demo publicada (etapa 8).
@@ -221,10 +221,16 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 - **Contexto:** Pablo quiere que la API y el agente se construyan y se documenten de la forma estándar, para que cualquiera que conozca FastAPI o LangChain los lea sin aprender convenciones propias.
 - **Decisión:**
   - **API:** la documentación es el OpenAPI que genera FastAPI, servido en `/docs` (Swagger UI) y `/redoc`. Queda activo en todos los entornos, también en la demo publicada, para que la web del proyecto y el README lo enlacen. Cada endpoint declara modelos Pydantic de pedido y respuesta, `summary`, `description`, `tags` y sus respuestas de error. El esquema se exporta a `docs/api/openapi.json`; una prueba falla si el archivo está desactualizado. Los eventos SSE de `POST /chat` también son modelos Pydantic, referenciados en la descripción del endpoint, porque OpenAPI no puede describir un stream.
-  - **Agente:** se construye como lo describe la documentación de LangChain v1: `create_agent` de `langchain.agents`, el modelo como texto `"proveedor:modelo"`, herramientas con el decorador `@tool`, argumentos tipados y docstring (el docstring es lo que lee el modelo), y `response_format=Recomendacion` leído de `result["structured_response"]`. Cada campo del esquema tiene `Field(description=...)`. Antes de escribir código del agente, se consulta la documentación oficial vigente en vez de confiar en la memoria.
+  - **Agente:** se construye como lo describe la documentación de LangChain v1: `create_agent` de `langchain.agents`, el modelo como texto `"proveedor:modelo"`, herramientas con el decorador `@tool`, argumentos tipados y docstring (el docstring es lo que lee el modelo), y `response_format=Recommendation` leído de `result["structured_response"]`. Cada campo del esquema tiene `Field(description=...)`. Antes de escribir código del agente, se consulta la documentación oficial vigente en vez de confiar en la memoria.
 - **Descartado:** documentación de la API escrita a mano (se desactualiza respecto del código); un ciclo de agente propio, o APIs viejas como `AgentExecutor`, `initialize_agent` o `langgraph.prebuilt.create_react_agent` (reemplazadas por `create_agent` en v1).
-- **Se valida con:** una prueba que compara `docs/api/openapi.json` con `app.openapi()`; una prueba de que cada herramienta tiene docstring y cada campo de `Recomendacion` tiene descripción.
+- **Se valida con:** una prueba que compara `docs/api/openapi.json` con `app.openapi()`; una prueba de que cada herramienta tiene docstring y cada campo de `Recommendation` tiene descripción.
 - **Se revisa si:** los eventos SSE necesitan una documentación más rica que la descripción del endpoint (por ejemplo, AsyncAPI).
+
+### D-13 · Todo el código en inglés; la interfaz en español
+- **Contexto:** el repo es una pieza de portfolio, y lo leen personas que no hablan español. Carpetas como `ingesta/` o `datos/` no les decían nada, y la regla anterior (español para el dominio, inglés para el framework) mezclaba los dos idiomas en cada archivo.
+- **Decisión:** todo lo que es código va en inglés: carpetas, módulos, clases, funciones, herramientas, endpoints, tablas, nombres de archivo y de ramas (`stage-N-<name>`). Los textos de la interfaz van en español, porque los usuarios están en Paraná y Santa Fe. El plan sigue en dos idiomas. Reemplaza la regla de trabajo de "español para el dominio".
+- **Descartado:** dejar las carpetas en español con un README por carpeta que las traduzca (el lector depende de abrir cada README); pasar a inglés solo las carpetas (deja la mezcla dentro del código).
+- **Se revisa si:** un término del dominio no tiene un equivalente fiel en inglés; en ese caso se deja la palabra en español en el código y se explica en el glosario.
 
 ### Pendiente de decidir
 - Qué modelo usar para el agente y cuál para la extracción (se decide en la etapa 2 con la evaluación en la mano, comparando costo y aciertos).
@@ -232,14 +238,14 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 
 ## Cómo validamos
 
-Dos evaluaciones que se corren con un comando y dejan un reporte con fecha en `evals/reportes/`. Los umbrales son metas iniciales: si un umbral resulta mal puesto, se cambia con una decisión nueva, no en silencio.
+Dos evaluaciones que se corren con un comando y dejan un reporte con fecha en `evals/reports/`. Los umbrales son metas iniciales: si un umbral resulta mal puesto, se cambia con una decisión nueva, no en silencio.
 
 | Qué se mide | Datos | Cómo se verifica | Meta inicial |
 |---|---|---|---|
 | Extracción: fecha y hora correctas | 30 eventos cargados a mano | Comparación exacta con lo esperado | 90 % o más |
 | Extracción: costo bien clasificado (gratis, a la gorra, pago) | Los mismos 30 | Comparación exacta | 85 % o más |
 | Extracción: duplicados entre fuentes | Pares marcados a mano | Cuántos quedan sin unir | Ninguno |
-| Agente: respuesta válida | 10 a 15 pedidos | Valida contra el esquema `Recomendacion` | 100 % |
+| Agente: respuesta válida | 10 a 15 pedidos | Valida contra el esquema `Recommendation` | 100 % |
 | Agente: respeta las restricciones | Los mismos pedidos | Presupuesto, ciudad y fecha del pedido; ningún evento vencido | 100 % |
 | Agente: cantidad de pasos | Pedidos que piden algo corto o gratis | Al menos un plan de un solo paso | 100 % |
 | Agente: pregunta cuando falta un dato | Pedidos incompletos a propósito | Devuelve una pregunta, no planes | 100 % |

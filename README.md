@@ -14,12 +14,12 @@ What Google doesn't have is the free and pay-what-you-want local agenda, and how
 
 ## How it works
 
-- **Ingestion** (`ingesta/`) runs once a day: it crawls one events agenda per city, extracts each event with an LLM into a fixed schema, removes duplicates and stores them in SQLite.
-- **The agent** (`agente/`) answers each request using only what's in the database plus Google Places, and returns a schema-validated recommendation.
+- **Ingestion** (`ingestion/`) runs once a day: it crawls one events agenda per city, extracts each event with an LLM into a fixed schema, removes duplicates and stores them in SQLite.
+- **The agent** (`agent/`) answers each request using only what's in the database plus Google Places, and returns a schema-validated recommendation.
 - **The API** (`api/`) streams the answer to the **web app** (`web/`), an installable PWA that shows each plan as a card.
 - **Evals** (`evals/`) measure extraction accuracy and agent behavior, and save a dated report.
 
-Every design choice is recorded with its reasons in [docs/decisiones/](docs/decisiones/).
+Every design choice is recorded with its reasons in [docs/decisions/](docs/decisions/).
 
 ## Running it
 

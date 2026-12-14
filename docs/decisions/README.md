@@ -32,6 +32,7 @@ One file per decision. The decision log in [plan.en.md](../plan.en.md) and [plan
 | [D-07](D-07-daily-offline-load.md) | Offline daily load; the agent doesn't browse live | accepted |
 | [D-08](D-08-llm-event-extraction.md) | LLM extraction of events to a fixed schema | accepted |
 | [D-09](D-09-sqlite-only.md) | SQLite as the only database | accepted |
-| [D-10](D-10-como-les-fue-memory.md) | Memory as a "how did it go?" log | accepted |
+| [D-10](D-10-how-did-it-go-memory.md) | Memory as a "how did it go?" log | accepted |
 | [D-11](D-11-branches-and-semver.md) | `main` and `dev` branches, releases with semantic versioning | accepted |
 | [D-12](D-12-official-docs-and-apis.md) | Official documentation for the API and official LangChain APIs for the agent | accepted |
+| [D-13](D-13-code-in-english.md) | All code in English; the UI in Spanish | accepted |

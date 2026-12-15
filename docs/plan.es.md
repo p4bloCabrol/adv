@@ -314,6 +314,21 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 - **Descartado:** un navegador sin interfaz (ejecutaría el JavaScript de los sitios, que es una superficie de ataque mayor, y no hace falta: las dos agendas se generan en el servidor); una librería para sanear HTML (nunca mostramos el HTML, solo extraemos texto de él).
 - **Se revisa si:** una fuente necesita JavaScript para mostrar sus eventos, o los eventos empiezan a enlazar páginas de otros dominios (por ejemplo, sitios de entradas), lo que pediría una lista de dominios permitidos.
 
+### D-22 · Google Places: Text Search (New) con reseñas, pocas llamadas por pedido
+- **Contexto:** la etapa 3 necesita lugares para los planes, y D-05 dice que el riesgo sale de reseñas de grupos parecidos al del usuario. Places cobra cada llamada según el campo más caro que pide. Revisado el 15/12/2026 en la documentación de Places API (New):
+  - los campos básicos cuestan US$ 32 cada 1000 llamadas, con 5000 gratis por mes;
+  - puntaje, nivel de precio y horarios cuestan US$ 35, con 1000 gratis por mes;
+  - las reseñas y "apto para chicos" cuestan US$ 40, con 1000 gratis por mes.
+  - Política: solo se puede guardar el `place_id`. Las reseñas que se muestran a usuarios necesitan su autor y el crédito de Google Maps.
+- **Decisión:**
+  - `search_places` llama a Text Search (New) con `httpx` (sin librería nueva), en español, para Argentina, con preferencia por un círculo alrededor de la ciudad, y como mucho 5 resultados.
+  - Campos: id, nombre, dirección, link de Google Maps, puntaje, cantidad de opiniones, nivel de precio, horarios, apto para chicos y reseñas (elección de Pablo). El texto de las reseñas se recorta y llega al modelo como dato (D-18).
+  - Como mucho 2 llamadas a Places por pedido, con un límite de llamadas a la herramienta. Además, Pablo pone una cuota diaria en Google Cloud, para que un error no dispare la cuenta.
+  - De Places no se guarda nada salvo el `place_id` (D-06). Mostrar las reseñas con su autor y el crédito de Google Maps es tarea de la etapa 5.
+  - `pytest` nunca llama a Places: las pruebas usan un transporte simulado.
+- **Descartado:** solo campos básicos (el agente no tendría con qué juzgar el riesgo); puntaje sin reseñas (US$ 5 más barato cada 1000, pero el riesgo se apoyaría en un número sin un porqué); el paquete `googlemaps` de Python (apunta a la API vieja, y `httpx` ya está).
+- **Se revisa si:** las llamadas del mes se acercan a las 1000 gratis, o la evaluación muestra que las reseñas no cambian el riesgo que da el agente.
+
 ### Pendiente de decidir
 - ~~Qué modelo usar para el agente y cuál para la extracción.~~ Decidido en D-17.
 - Dónde se hace el deploy de la API y de la web (etapa 8). La base está decidida en D-19.

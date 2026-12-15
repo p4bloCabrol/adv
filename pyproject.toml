@@ -1,6 +1,6 @@
 [project]
 name = "adonde-vamos"
-version = "0.2.1"
+version = "0.3.0"
 description = "Outing plans for Paraná and Santa Fe from a natural-language request (AI engineering PoC)."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -45,10 +45,10 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.coverage.run]
 branch = true
-source = ["ingestion", "evals"]
+source = ["ingestion", "agent", "evals"]
 
 [tool.mutmut]
 # Runs on GitHub Actions only (mutmut needs fork(); it hangs on native Windows).
-source_paths = ["ingestion/"]
+source_paths = ["ingestion/", "agent/"]
 # Tests also import these packages; mutmut copies only tests/ by default.
-also_copy = ["evals/", "agent/", "api/"]
+also_copy = ["evals/", "api/"]

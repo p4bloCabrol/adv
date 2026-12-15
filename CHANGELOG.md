@@ -2,6 +2,34 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/) as described in [D-11](docs/decisions/D-11-branches-and-semver.md): `0.N.0` closes stage N, and `1.0.0` is the published demo.
 
+## [0.2.1] - 2026-12-15
+
+Hardening of stage 2: crawler security, a quality process before every PR, and a fix for events stored twice.
+
+### Added
+- Crawler security (D-21):
+  - only https pages on each source's own host;
+  - redirects followed by hand, at most 5, with robots.txt checked on every hop;
+  - size and time caps on responses, and HTML-only pages;
+  - events from the model must link to the source's own host, and long fields are capped;
+  - pages sent to the model are capped at 100,000 characters.
+- Quality before every PR (D-20):
+  - CI on GitHub Actions (tests, ruff, web build), required to merge into `main` and `dev`;
+  - `REVIEW.md` for code review;
+  - ruff, branch coverage and property tests;
+  - mutation testing on demand (mutation score 87%).
+- One visit per site per day: a site already visited today is skipped, even if that visit failed. The alert says why; `--force` visits again.
+
+### Fixed
+- Events stored twice after the dedupe key gained the start time: old rows are migrated when the database opens.
+- One failing page, or an API error caused by one page, no longer stops its whole source.
+- A robots.txt that cannot be read now stops the crawl instead of allowing it.
+- Ticket links were dropped as if they were share buttons; 29 February broke the year fix.
+- The extraction eval now uses the real dedupe key, counts invented and repeated events separately, and never overwrites a report.
+
+### Decisions
+- D-20: quality before every PR. D-21: crawler security.
+
 ## [0.2.0] - 2026-12-14
 
 Stage 2: event ingestion. Local events from the municipal agendas of Santa Fe and Paraná are crawled once a day, extracted with Claude Haiku 5.5 and stored in SQLite.

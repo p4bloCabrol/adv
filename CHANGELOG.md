@@ -2,6 +2,28 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/) as described in [D-11](docs/decisions/D-11-branches-and-semver.md): `0.N.0` closes stage N, and `1.0.0` is the published demo.
 
+## [0.3.0] - 2026-12-15
+
+Stage 3: console agent. From a request in Spanish, it returns up to 3 outing plans in Paraná and Santa Fe, ranked by the risk of the outing going badly.
+
+### Added
+- `uv run python -m agent.cli "sábado a la tarde, 2 adultos y 2 chicos"` prints a `Recommendation` as JSON:
+  - plans of 1 to 3 steps, ranked by risk;
+  - a question when the group or the day is missing;
+  - out of scope for anything that isn't an outing.
+- A LangChain v1 `create_agent` with two tools:
+  - `search_events`: the crawled agenda, never returning events that have ended;
+  - `search_places`: Google Places, with ratings and reviews.
+- Risk signals come from what the tools returned, such as ratings, reviews and opening hours.
+- Code checks after the model: a plan citing an event or place that no tool returned is dropped. Counts, lengths and risk order are enforced in code.
+- Safeguards (D-18):
+  - a topic gate before the agent runs;
+  - limits on model and tool calls, with at most 2 Places calls per request;
+  - a fixed reply when the model refuses.
+
+### Decisions
+- D-22: Google Places Text Search (New) with reviews, a few calls per request. Only `place_id` is stored.
+
 ## [0.2.1] - 2026-12-15
 
 Hardening of stage 2: crawler security, a quality process before every PR, and a fix for events stored twice.

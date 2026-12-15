@@ -89,6 +89,88 @@ def test_several_functions_of_one_show_are_kept_apart() -> None:
     assert store.count_events(connection) == 3
 
 
+def test_rows_with_the_old_key_are_migrated_and_merged(tmp_path, caplog) -> None:
+    # Found on the second real pass: rows saved before the key included the start time
+    # did not match the new keys, and every event was stored twice.
+    db = str(tmp_path / "events.db")
+    connection = store.connect(db)
+    old = {
+        "source": "parana_municipal",
+        "city": "parana",
+        "end_date": None,
+        "end_time": None,
+        "all_day": 0,
+        "venue": "Teatro",
+        "address": None,
+        "cost": "paid",
+        "price_text": None,
+        "kid_friendly": None,
+        "category": None,
+        "source_url": "https://x.org/e",
+    }
+    with connection:
+        # Seen yesterday, and seen again today with the new key.
+        connection.execute(
+            store.UPSERT,
+            {
+                **old,
+                "dedupe_key": "parana|2026-12-18|concierto de coro",
+                "title": "Concierto de coro",
+                "start_date": "2026-12-18",
+                "start_time": "21:00",
+                "seen": "2026-12-14T06:00:00",
+            },
+        )
+        # Seen yesterday only.
+        connection.execute(
+            store.UPSERT,
+            {
+                **old,
+                "dedupe_key": "parana|2026-12-20|feria",
+                "title": "Feria",
+                "start_date": "2026-12-20",
+                "start_time": None,
+                "seen": "2026-12-14T06:00:00",
+            },
+        )
+        # Saved with the old key after today's row: merging must not move first_seen later.
+        connection.execute(
+            store.UPSERT,
+            {
+                **old,
+                "dedupe_key": "parana|2026-12-18|stand up",
+                "title": "Stand up",
+                "start_date": "2026-12-18",
+                "start_time": "21:00",
+                "seen": "2026-12-16T06:00:00",
+            },
+        )
+    today = dt.datetime(2026, 12, 15, 6, 0)
+    store.save_events(
+        connection,
+        [make_event(), make_event(title="Stand up")],
+        "parana_municipal",
+        "parana",
+        today,
+    )
+    connection.close()
+
+    caplog.set_level("INFO", logger="ingestion")
+    connection = store.connect(db)  # migration runs on connect
+    assert "3 rows saved with the old dedupe key were migrated" in caplog.messages
+    rows = {r["dedupe_key"]: r for r in connection.execute("SELECT * FROM events")}
+    assert set(rows) == {
+        "parana|2026-12-18|21:00|concierto de coro",
+        "parana|2026-12-18|21:00|stand up",
+        "parana|2026-12-20||feria",
+    }
+    assert rows["parana|2026-12-18|21:00|stand up"]["first_seen"] == "2026-12-15T06:00:00"
+    merged = rows["parana|2026-12-18|21:00|concierto de coro"]
+    assert merged["first_seen"] == "2026-12-14T06:00:00"
+    assert merged["last_seen"] == "2026-12-15T06:00:00"
+    assert store.migrate_dedupe_keys(connection) == 0  # nothing left to migrate
+
+
 def test_same_title_in_another_city_is_another_event() -> None:
     connection = store.connect(":memory:")
     seen = dt.datetime(2026, 12, 14)
@@ -406,11 +488,12 @@ def test_run_source_adds_up_every_page_and_records_the_lost_ones(tmp_path) -> No
     base = "https://www.parana.gob.ar/landingsagenda/"
     pages = {
         "https://www.parana.gob.ar/agenda": "".join(
-            f'<a href="/landingsagenda/{n}">{n}</a>' for n in "abcd"
+            f'<a href="/landingsagenda/{n}">{n}</a>' for n in "abcde"
         ),
         base + "a": "<p>a</p>",
         base + "b": '<p>b</p><a href="/entradas">Entradas</a>',
         base + "c": "<p>c</p>",
+        base + "e": "<p>e</p>",
     }
 
     def fetch(url: str) -> str:
@@ -423,11 +506,12 @@ def test_run_source_adds_up_every_page_and_records_the_lost_ones(tmp_path) -> No
         None,  # page a: extraction failed
         ExtractedEvents(events=[make_event(title="B"), evil]),
         ExtractedEvents(events=[make_event(title="C"), evil]),
+        None,  # page e: failed too, so failures add up
     )
     connection = store.connect(":memory:")
     result = run_source(PARANA, fetch, model, connection, NOW, raw_dir=tmp_path)
 
-    assert result == SourceResult("parana_municipal", 3, 2, skipped=1, failed=1, rejected=2)
+    assert result == SourceResult("parana_municipal", 4, 2, skipped=1, failed=2, rejected=2)
     assert store.count_events(connection) == 2
     page_b = model.calls[1][1]["content"]
     assert f'<page url="{base}b">' in page_b

@@ -10,6 +10,9 @@ from urllib.parse import urlsplit
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
+from agent.core import keep_backed_plans
+from agent.schemas import Plan, Recommendation, Step
+from agent.tools import Returned
 from ingestion.clean import html_to_text, is_widget_link
 from ingestion.dates import _WEEKDAYS, _shift_years, fix_year, year_for_weekday
 from ingestion.fetch import parse_content_signals
@@ -149,3 +152,49 @@ def test_shift_years_keeps_month_and_day_except_29_february(date: dt.date, years
         assert shifted.day in (28, 29)
     else:
         assert shifted.day == date.day
+
+
+# --- Stage 3: plans that survive the agent's code checks ---
+
+
+ids = st.sampled_from(["e1", "e2", "e3", None])
+place_ids = st.sampled_from(["p1", "p2", None])
+steps = st.builds(
+    Step,
+    name=st.just("x"),
+    detail=st.just("x"),
+    cost=st.just("free"),
+    event_id=ids,
+    place_id=place_ids,
+)
+plans = st.builds(
+    Plan,
+    title=st.just("x"),
+    risk=st.just("low"),
+    signals_for=st.just([]),
+    signals_against=st.just([]),
+    explanation=st.just("x"),
+    steps=st.lists(steps, max_size=5),
+)
+
+
+@given(
+    st.lists(plans, max_size=6),
+    st.sets(st.sampled_from(["e1", "e2"])),
+    st.sets(st.sampled_from(["p1"])),
+    st.text(max_size=400),
+)
+def test_kept_plans_only_cite_returned_ids_and_respect_counts(
+    candidates: list, event_ids: set, place_ids_returned: set, intro: str
+) -> None:
+    answer = Recommendation(kind="plans", intro=intro or "x", plans=candidates)
+    kept = keep_backed_plans(answer, Returned(event_ids, place_ids_returned))
+    assert len(kept.plans) <= 3 and len(kept.intro) <= 200
+    ranks = [["low", "medium", "high"].index(plan.risk) for plan in kept.plans]
+    assert ranks == sorted(ranks)
+    for plan in kept.plans:
+        assert 1 <= len(plan.steps) <= 3
+        for step in plan.steps:
+            assert step.event_id is not None or step.place_id is not None
+            assert step.event_id is None or step.event_id in event_ids
+            assert step.place_id is None or step.place_id in place_ids_returned

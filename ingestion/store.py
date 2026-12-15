@@ -82,14 +82,20 @@ def _key(city: str, start_date: str, start_time: str, title: str) -> str:
     return f"{city}|{start_date}|{start_time}|{normalize(title)}"
 
 
-def connect(path: str | None = None) -> sqlite3.Connection:
-    """Open the database (`:memory:` for tests), make sure the schema exists, migrate old rows."""
+def connect(path: str | None = None, *, across_threads: bool = False) -> sqlite3.Connection:
+    """Open the database (`:memory:` for tests), make sure the schema exists, migrate old rows.
+
+    `across_threads` lets other threads use the connection: the agent runs its tools in a
+    thread pool. Safe because this sqlite3 build is serialized (sqlite3.threadsafety == 3).
+    """
     path = path or os.environ.get("ADV_DB_PATH") or str(DEFAULT_DB_PATH)
     if path != ":memory:":
         if not Path(path).is_absolute():  # relative settings mean "relative to the repo"
             path = str(REPO_ROOT / path)
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
+    if across_threads and sqlite3.threadsafety != 3:
+        raise RuntimeError("this sqlite3 build can't share a connection across threads")
+    connection = sqlite3.connect(path, check_same_thread=not across_threads)
     connection.row_factory = sqlite3.Row
     connection.execute(SCHEMA)
     if moved := migrate_dedupe_keys(connection):
@@ -177,3 +183,42 @@ def count_events(connection: sqlite3.Connection, source: str | None = None) -> i
     return connection.execute(
         "SELECT COUNT(*) FROM events WHERE source = :source", {"source": source}
     ).fetchone()[0]
+
+
+def find_events(
+    connection: sqlite3.Connection,
+    date_from: str,
+    date_to: str,
+    city: str | None = None,
+    kid_friendly: bool | None = None,
+    free_only: bool = False,
+) -> list[dict]:
+    """Events overlapping [date_from, date_to] (YYYY-MM-DD), in date and time order.
+
+    An event with no kid_friendly value counts as possibly kid-friendly. free_only keeps free
+    and pay-what-you-want events. The row's dedupe_key is returned as event_id.
+    """
+    sql = """
+        SELECT dedupe_key AS event_id, city, title, start_date, end_date, start_time, end_time,
+               all_day, venue, address, cost, price_text, kid_friendly, category, source_url
+        FROM events
+        WHERE start_date <= :date_to AND COALESCE(end_date, start_date) >= :date_from
+    """
+    params: dict = {"date_from": date_from, "date_to": date_to}
+    if city is not None:
+        sql += " AND city = :city"
+        params["city"] = city
+    if kid_friendly is not None:
+        sql += " AND (kid_friendly IS NULL OR kid_friendly = :kid_friendly)"
+        params["kid_friendly"] = int(kid_friendly)
+    if free_only:
+        sql += " AND cost IN ('free', 'pay_what_you_want')"
+    sql += " ORDER BY start_date, start_time"
+    events = []
+    for row in connection.execute(sql, params):
+        event = dict(row)
+        event["all_day"] = bool(event["all_day"])
+        if event["kid_friendly"] is not None:
+            event["kid_friendly"] = bool(event["kid_friendly"])
+        events.append(event)
+    return events

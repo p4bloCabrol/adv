@@ -7,15 +7,19 @@ ISO dates as text, booleans as 0/1.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import os
 import re
 import sqlite3
 import unicodedata
 from pathlib import Path
 
+from ingestion.config import REPO_ROOT
 from ingestion.models import Event
 
-DEFAULT_DB_PATH = "data/adonde_vamos.db"
+log = logging.getLogger("ingestion")
+
+DEFAULT_DB_PATH = REPO_ROOT / "data" / "adonde_vamos.db"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -70,18 +74,64 @@ def dedupe_key(event: Event, city: str) -> str:
     day ("a las 17, 19 y 21 horas"): those are separate events, not duplicates.
     """
     start_time = event.start_time.isoformat(timespec="minutes") if event.start_time else ""
-    return f"{city}|{event.start_date.isoformat()}|{start_time}|{normalize(event.title)}"
+    return _key(city, event.start_date.isoformat(), start_time, event.title)
+
+
+def _key(city: str, start_date: str, start_time: str, title: str) -> str:
+    """The one place the key format lives: dedupe_key and the migration both use it."""
+    return f"{city}|{start_date}|{start_time}|{normalize(title)}"
 
 
 def connect(path: str | None = None) -> sqlite3.Connection:
-    """Open the database (`:memory:` for tests) and make sure the schema exists."""
-    path = path or os.environ.get("ADV_DB_PATH", DEFAULT_DB_PATH)
+    """Open the database (`:memory:` for tests), make sure the schema exists, migrate old rows."""
+    path = path or os.environ.get("ADV_DB_PATH") or str(DEFAULT_DB_PATH)
     if path != ":memory:":
+        if not Path(path).is_absolute():  # relative settings mean "relative to the repo"
+            path = str(REPO_ROOT / path)
         Path(path).parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
     connection.execute(SCHEMA)
+    if moved := migrate_dedupe_keys(connection):
+        log.info("%s rows saved with the old dedupe key were migrated", moved)
     return connection
+
+
+def migrate_dedupe_keys(connection: sqlite3.Connection) -> int:
+    """Move rows saved with the old key (city|date|title, before start time was added).
+
+    If today's pass already saved the same event with the new key, the two rows are merged:
+    the new row stays and keeps the earliest first_seen. Returns how many old-key rows were
+    handled (renamed or merged). Runs on every connect; old keys are found in SQL that stays
+    portable to Postgres (D-19): they have two "|", new ones three.
+    """
+    old_rows = [
+        row
+        for row in connection.execute(
+            "SELECT dedupe_key, city, start_date, start_time, title, first_seen FROM events "
+            "WHERE dedupe_key NOT LIKE '%|%|%|%'"
+        )
+        if row["dedupe_key"].count("|") == 2
+    ]
+    with connection:
+        for row in old_rows:
+            new_key = _key(row["city"], row["start_date"], row["start_time"] or "", row["title"])
+            params = {"old": row["dedupe_key"], "new": new_key, "first_seen": row["first_seen"]}
+            exists = connection.execute(
+                "SELECT 1 FROM events WHERE dedupe_key = :new", params
+            ).fetchone()
+            if exists:
+                connection.execute(
+                    "UPDATE events SET first_seen = :first_seen "
+                    "WHERE dedupe_key = :new AND first_seen > :first_seen",
+                    params,
+                )
+                connection.execute("DELETE FROM events WHERE dedupe_key = :old", params)
+            else:
+                connection.execute(
+                    "UPDATE events SET dedupe_key = :new WHERE dedupe_key = :old", params
+                )
+    return len(old_rows)
 
 
 def _optional_bool(value: bool | None) -> int | None:
@@ -100,7 +150,9 @@ def save_events(
             "title": event.title,
             "start_date": event.start_date.isoformat(),
             "end_date": event.end_date.isoformat() if event.end_date else None,
-            "start_time": event.start_time.isoformat(timespec="minutes") if event.start_time else None,
+            "start_time": event.start_time.isoformat(timespec="minutes")
+            if event.start_time
+            else None,
             "end_time": event.end_time.isoformat(timespec="minutes") if event.end_time else None,
             "all_day": int(event.all_day),
             "venue": event.venue,

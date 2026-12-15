@@ -11,12 +11,34 @@ import logging
 import os
 from typing import Protocol
 
+import anthropic
+
 from ingestion.dates import fix_year
 from ingestion.models import City, Event, ExtractedEvents
 
 log = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "claude-haiku-5-5"
+
+# Errors worth skipping one page for: the next page may well succeed.
+# (APITimeoutError is a subclass of APIConnectionError.)
+TRANSIENT_API_ERRORS = (
+    anthropic.APIConnectionError,
+    anthropic.RateLimitError,
+    anthropic.InternalServerError,
+    anthropic.RequestTimeoutError,
+)
+# Errors caused by this page's content (too long, rejected input): the page fails, the
+# source goes on. If every page hits them, the "pages lost" alert in run.py fires.
+PAGE_API_ERRORS = (
+    anthropic.BadRequestError,
+    anthropic.ContentTooLargeError,
+    anthropic.UnprocessableEntityError,
+)
+
+# A cleaned agenda page is about 3,000 characters. Anything far larger is cut: it keeps the
+# request inside the context window and caps what one page can cost.
+MAX_PAGE_TEXT_CHARS = 100_000
 
 SYSTEM_PROMPT = """\
 You extract events from pages of a municipal events agenda in Argentina.
@@ -49,7 +71,9 @@ def default_model() -> StructuredModel:
     return llm.with_structured_output(ExtractedEvents, method="json_schema")
 
 
-def build_messages(page_text: str, page_url: str, city: City, today: dt.date) -> list[dict[str, str]]:
+def build_messages(
+    page_text: str, page_url: str, city: City, today: dt.date
+) -> list[dict[str, str]]:
     weekday = today.strftime("%A").lower()
     user = (
         f"Today is {today.isoformat()} ({weekday}). City: {city.value}.\n"
@@ -59,20 +83,35 @@ def build_messages(page_text: str, page_url: str, city: City, today: dt.date) ->
     return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
 
 
-def extract_events(
+def extract_page(
     model: StructuredModel, page_text: str, page_url: str, city: City, today: dt.date
-) -> list[Event]:
-    """Events found on one page, with years checked against the stated weekday."""
+) -> list[Event] | None:
+    """Events found on one page, years checked against the stated weekday.
+
+    Returns None when extraction failed (unparseable output, a refusal, or a temporary API
+    error after the SDK's retries), so the caller can count it; [] means "no events here".
+    """
     from langchain_core.exceptions import OutputParserException
 
     # With the installed langchain-anthropic, a refusal shows up as a parse error or as no
-    # result at all. Either way the page is skipped and the pass goes on.
+    # result at all.
+    if len(page_text) > MAX_PAGE_TEXT_CHARS:
+        log.warning("%s: page text cut from %s characters", page_url, len(page_text))
+        page_text = page_text[:MAX_PAGE_TEXT_CHARS]
     try:
         result = model.invoke(build_messages(page_text, page_url, city, today))
     except OutputParserException as error:
         log.warning("could not parse the model output for %s: %s", page_url, error)
-        return []
+        return None
+    except TRANSIENT_API_ERRORS as error:  # still failing after the SDK's own retries
+        log.warning("model API error on %s, page skipped: %s", page_url, error)
+        return None
+    except PAGE_API_ERRORS as error:
+        log.warning("the API rejected the request for %s, page skipped: %s", page_url, error)
+        return None
+    # Anything else (bad key, no permission, unknown model) fails on every page: let it stop
+    # the source so the alert shows the real cause.
     if result is None:
         log.warning("the model returned nothing for %s", page_url)
-        return []
+        return None
     return [fix_year(event, today) for event in result.events]

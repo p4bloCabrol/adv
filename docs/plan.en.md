@@ -254,6 +254,7 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
   - `httpx` for HTTP: the modern standard client, with a mock transport so `pytest` never goes online;
   - `beautifulsoup4` to strip scripts, styles and menus generically before calling the model, with no per-site selectors (D-08), to save tokens;
   - `langchain-anthropic` with `init_chat_model("anthropic:<model>").with_structured_output(Event)` (D-12);
+  - `anthropic`, the SDK under `langchain-anthropic`, declared directly because the code catches its error types (found in the D-20 review);
   - `tzdata`, because Python on Windows ships without the time zone database;
   - `robots.txt` is read with the standard library's `urllib.robotparser`.
 - **Discarded:** `requests` (no built-in mock transport); `scrapy` (a whole framework for about 23 pages a day); `selectolax` or `lxml` alone (faster, but less known, and speed doesn't matter here).
@@ -288,6 +289,32 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
 - **Decision:** in stage 8, the database moves to Supabase (Postgres). Until then, SQLite for local work and tests. From now on, SQL is written so it runs on both (for example `INSERT … ON CONFLICT`, not `INSERT OR REPLACE`), and all database access lives in one module, so the switch touches only that module. Partially supersedes D-09 (SQLite stays for local work).
 - **Discarded:** a server with a persistent disk (Pablo has none); Turso (hosted SQLite: less code to change, but less known than Supabase).
 - **Revisit if:** the Supabase free tier gets in the way, for example by pausing the project after a period without use.
+
+### D-20 · Quality before every PR: review, tests without blind spots, CI
+- **Context:** the stage 2 code reached `main` without a code review. The second real pass stored every event twice: a key changed and old rows had no migration. A retro review then found 9 more real issues that tests and the eval had missed. Pablo wants every commit meant for a PR reviewed first, tests that hunt for blind spots, and only methods that still add value with current agents (verified, not assumed).
+- **Decision:**
+  - **Review with official tools.** Claude Code's built-in `/code-review medium --include-nits dev...HEAD` finds correctness bugs and follows `CLAUDE.md`. A root `REVIEW.md` adds the project rules a generic reviewer can't know and asks it to check the diff against its stage in the plan. `--include-nits` is needed: on Opus 5.5, `CLAUDE.md` violations come out as nits, which are hidden by default.
+  - **No custom review skill for now.** Checking against a spec is not documented for `/code-review`. It is tested on the next PR by planting a requirement gap. Only if it misses it, a small `pr-spec-review` skill is added, adapted from Matt Pocock's MIT `code-review` (pinned, credited, with no recursive reviews).
+  - **A `verify` skill** (`.claude/skills/verify/`): Claude Code runs a project skill with that name before each commit. It runs tests with coverage, `ruff`, and the web build when `web/` changed.
+  - **Tests that hunt for blind spots:** branch coverage (`pytest-cov`) as a map; property-based tests (`hypothesis`) for pure functions; mutation testing (`mutmut`), which plants small bugs and shows the ones no test catches.
+  - **`ruff`** for Python lint and format (`oxlint` already covers `web/`).
+  - **CI on GitHub Actions:** `ci.yml` runs tests, ruff and the web build on every PR into `dev` or `main`, as a required status check. `mutation.yml` runs `mutmut` on Linux when a PR gets the `mutation` label or by hand: mutmut 3 needs `fork()` and hangs on native Windows.
+  - **Rules grow from evidence:** a new rule is added when a mistake repeats. A new technology adds its linter and nothing else until then.
+- **Discarded:** one review skill per language (PRs mix languages, and the common rules would be duplicated); installing the whole `mattpocock-skills` plugin (it collides with the built-in `/code-review`, has an open issue where sub-agents multiply, and updates itself); reusing Pablo's global reviewers as they are (written for a TypeScript and Supabase project, with an i18n rule that doesn't apply here); running `mutmut` locally (it hung Pablo's machine).
+- **Validated by:** every PR has a "Review" section and a green CI run; the mutation score before and after each round of new tests is shown in the PR.
+- **Revisit if:** `/code-review` misses spec gaps (then add `pr-spec-review`), or CI time grows enough to slow PRs down.
+
+### D-21 · Crawler security: the sites and the model's output are untrusted
+- **Context:** Pablo asked how we defend against websites with unsafe parts, since we read web pages and not only APIs. Already covered: nothing from a page is executed (no browser, no JavaScript), TLS certificates are verified, page text reaches the model as data (D-18) and the extraction model has no tools, keys never leave, and Socket Security scans dependencies on every PR. A review of the code found five gaps: discovered links could leave the source's site (patterns matched only the path); redirects were followed anywhere; responses had no size or type limit; `source_url` from the model was stored unchecked, and it will be shown to users as a link (a `javascript:` or phishing URL could get through); and text fields had no maximum length.
+- **Decision:**
+  - Links are followed only if they are https on the source's own host.
+  - Redirects are followed by hand, up to 5, and every hop must stay on the source's host: an off-site redirect is refused before it is requested.
+  - Responses are streamed and cut at 5 MB (512 KiB for robots.txt), whatever `content-length` says; pages must be HTML.
+  - Everything the model returns is untrusted input (`ingestion/safety.py`): `source_url` must be https on the source's host, or the event is rejected and counted; free-text fields are capped in code (not in the schema, because support for `maxLength` in structured output was not verified).
+  - Stage 5 rule, in `REVIEW.md`: event text is rendered as text, never as HTML.
+  - Each measure has a test that tries the attack and checks that it is blocked.
+- **Discarded:** a headless browser (it would execute the sites' JavaScript, which is a larger attack surface, and there's no need: both agendas are server-rendered); an HTML sanitizer library (we never render the HTML, we only extract text from it).
+- **Revisit if:** a source needs JavaScript to show its events, or events start linking to pages on other hosts (for example, ticket sites), which would need an allow-list.
 
 ### Pending decisions
 - ~~Which model to use for the agent and which for extraction.~~ Decided in D-17.

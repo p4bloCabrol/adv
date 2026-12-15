@@ -1,10 +1,11 @@
 [project]
 name = "adonde-vamos"
-version = "0.2.0"
+version = "0.2.1"
 description = "Outing plans for Paraná and Santa Fe from a natural-language request (AI engineering PoC)."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "anthropic>=2.20.0",
     "beautifulsoup4>=4.15.0",
     "httpx>=0.29.0",
     "langchain>=1.6.0",
@@ -15,7 +16,11 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.174.1",
+    "mutmut>=3.10.0",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.7",
 ]
 
 [tool.uv]
@@ -24,3 +29,26 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["web", "mutants"]
+
+[tool.ruff.lint]
+# E/F: errors and pyflakes; I: import order; B: bugbear (likely bugs); UP: modern syntax.
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test data (URLs, HTML snippets) reads better on one line.
+"tests/*" = ["E501"]
+
+[tool.coverage.run]
+branch = true
+source = ["ingestion", "evals"]
+
+[tool.mutmut]
+# Runs on GitHub Actions only (mutmut needs fork(); it hangs on native Windows).
+source_paths = ["ingestion/"]
+# Tests also import these packages; mutmut copies only tests/ by default.
+also_copy = ["evals/", "agent/", "api/"]

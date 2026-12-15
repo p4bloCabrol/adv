@@ -49,11 +49,16 @@ class Event(BaseModel):
     )
     stated_weekday: Weekday | None = Field(
         default=None,
-        description="Weekday written next to the start date on the page (e.g. 'Jueves' -> thursday), or null.",
+        description=(
+            "Weekday written next to the start date on the page "
+            "(e.g. 'Jueves' -> thursday), or null."
+        ),
     )
     start_time: dt.time | None = Field(
         default=None,
-        description="Start time in 24h format. Null if the event lasts all day or no time is given.",
+        description=(
+            "Start time in 24h format. Null if the event lasts all day or no time is given."
+        ),
     )
     end_time: dt.time | None = Field(default=None, description="End time in 24h format, if given.")
     all_day: bool = Field(

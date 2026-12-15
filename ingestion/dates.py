@@ -49,5 +49,13 @@ def fix_year(event: Event, today: dt.date) -> Event:
     if year is None:
         return event
     shift = year - start.year
-    end = event.end_date.replace(year=event.end_date.year + shift) if event.end_date else None
+    end = _shift_years(event.end_date, shift) if event.end_date else None
     return event.model_copy(update={"start_date": start.replace(year=year), "end_date": end})
+
+
+def _shift_years(date: dt.date, years: int) -> dt.date:
+    """Move a date by whole years; 29 February becomes 28 February in a non-leap year."""
+    try:
+        return date.replace(year=date.year + years)
+    except ValueError:
+        return date.replace(year=date.year + years, day=28)

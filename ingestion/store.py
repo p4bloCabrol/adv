@@ -13,9 +13,10 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
+from ingestion.config import REPO_ROOT
 from ingestion.models import Event
 
-DEFAULT_DB_PATH = "data/adonde_vamos.db"
+DEFAULT_DB_PATH = REPO_ROOT / "data" / "adonde_vamos.db"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -75,8 +76,10 @@ def dedupe_key(event: Event, city: str) -> str:
 
 def connect(path: str | None = None) -> sqlite3.Connection:
     """Open the database (`:memory:` for tests) and make sure the schema exists."""
-    path = path or os.environ.get("ADV_DB_PATH", DEFAULT_DB_PATH)
+    path = path or os.environ.get("ADV_DB_PATH") or str(DEFAULT_DB_PATH)
     if path != ":memory:":
+        if not Path(path).is_absolute():  # relative settings mean "relative to the repo"
+            path = str(REPO_ROOT / path)
         Path(path).parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
@@ -100,7 +103,9 @@ def save_events(
             "title": event.title,
             "start_date": event.start_date.isoformat(),
             "end_date": event.end_date.isoformat() if event.end_date else None,
-            "start_time": event.start_time.isoformat(timespec="minutes") if event.start_time else None,
+            "start_time": event.start_time.isoformat(timespec="minutes")
+            if event.start_time
+            else None,
             "end_time": event.end_time.isoformat(timespec="minutes") if event.end_time else None,
             "all_day": int(event.all_day),
             "venue": event.venue,

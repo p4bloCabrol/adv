@@ -8,8 +8,13 @@ TODAY = dt.date(2026, 12, 14)  # a Monday
 
 def event(start: dt.date, weekday: Weekday | None, end: dt.date | None = None) -> Event:
     return Event(
-        title="Concierto", start_date=start, end_date=end, stated_weekday=weekday,
-        venue="Teatro", cost=Cost.UNKNOWN, source_url="https://example.org/e",
+        title="Concierto",
+        start_date=start,
+        end_date=end,
+        stated_weekday=weekday,
+        venue="Teatro",
+        cost=Cost.UNKNOWN,
+        source_url="https://example.org/e",
     )
 
 
@@ -43,3 +48,13 @@ def test_fix_year_leaves_consistent_or_weekdayless_dates_alone() -> None:
     assert fix_year(right, TODAY) == right
     no_weekday = event(dt.date(2027, 12, 10), None)
     assert fix_year(no_weekday, TODAY) == no_weekday
+
+
+def test_fix_year_survives_an_end_date_on_29_february() -> None:
+    # Found in code review: moving 2028-02-29 back one year raised ValueError and
+    # stopped the whole source.
+    assert dt.date(2026, 12, 10).weekday() == 3  # Thursday
+    moved = fix_year(
+        event(dt.date(2027, 12, 10), Weekday.THURSDAY, end=dt.date(2028, 2, 29)), TODAY
+    )
+    assert (moved.start_date, moved.end_date) == (dt.date(2026, 12, 10), dt.date(2027, 2, 28))

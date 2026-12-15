@@ -1,0 +1,97 @@
+"""Property-based tests (D-20): rules that must hold for any input, not just hand-picked ones.
+
+Hypothesis generates hundreds of inputs per test and shrinks any failure to the smallest case.
+"""
+
+import datetime as dt
+import string
+
+from hypothesis import assume, given
+from hypothesis import strategies as st
+
+from ingestion.clean import html_to_text
+from ingestion.dates import _WEEKDAYS, fix_year, year_for_weekday
+from ingestion.fetch import parse_content_signals
+from ingestion.models import Cost, Event
+from ingestion.store import dedupe_key, normalize
+
+TODAY = dt.date(2026, 12, 15)
+dates_near_today = st.dates(min_value=dt.date(2024, 1, 1), max_value=dt.date(2029, 12, 31))
+
+
+def event_on(start: dt.date, end: dt.date | None, weekday) -> Event:
+    return Event(
+        title="Evento",
+        start_date=start,
+        end_date=end,
+        stated_weekday=weekday,
+        venue="Teatro",
+        cost=Cost.UNKNOWN,
+        source_url="https://x.org/e",
+    )
+
+
+@given(dates_near_today)
+def test_year_for_weekday_finds_a_date_on_that_weekday(date: dt.date) -> None:
+    weekday = _WEEKDAYS[date.weekday()]
+    year = year_for_weekday(date.day, date.month, weekday, TODAY)
+    if abs(date.year - TODAY.year) <= 1:
+        assert year is not None
+    if year is not None:
+        chosen = dt.date(year, date.month, date.day)
+        assert _WEEKDAYS[chosen.weekday()] == weekday
+        assert abs(year - TODAY.year) <= 1
+        if abs(date.year - TODAY.year) <= 1:  # the real date was a candidate: never farther
+            assert abs((chosen - TODAY).days) <= abs((date - TODAY).days)
+
+
+@given(dates_near_today, st.integers(min_value=0, max_value=200), st.sampled_from(_WEEKDAYS))
+def test_fix_year_never_raises_and_keeps_day_month_and_length(
+    start: dt.date, length: int, weekday
+) -> None:
+    end = start + dt.timedelta(days=length)
+    fixed = fix_year(event_on(start, end, weekday), TODAY)
+    assert (fixed.start_date.month, fixed.start_date.day) == (start.month, start.day)
+    if fixed.start_date != start:  # moved: the new start matches the stated weekday
+        assert _WEEKDAYS[fixed.start_date.weekday()] == weekday
+    # The end keeps the calendar date the page states (29 February may become 28 February).
+    # So the length may change by one day when the range crosses a different February:
+    # hypothesis found "13 Oct - 1 Mar" is 139 days one year and 140 the next.
+    end_day = (fixed.end_date.month, fixed.end_date.day)
+    assert end_day == (end.month, end.day) or (end.month, end.day, end_day) == (2, 29, (2, 28))
+    assert abs(length - (fixed.end_date - fixed.start_date).days) <= 1
+
+
+@given(st.text())
+def test_normalize_is_plain_ascii_and_idempotent(text: str) -> None:
+    out = normalize(text)
+    assert set(out) <= set(string.ascii_lowercase + string.digits + " ")
+    assert out == out.strip() and "  " not in out
+    assert normalize(out) == out
+
+
+@given(st.text(alphabet="abcdefghij ", min_size=1), st.sampled_from(["", "!", " ¡", "."]))
+def test_dedupe_key_ignores_case_and_punctuation(title: str, noise: str) -> None:
+    assume(normalize(title))
+    event = event_on(TODAY, None, None)
+    a = event.model_copy(update={"title": title})
+    b = event.model_copy(update={"title": f"{noise}{title.upper()}{noise}"})
+    assert dedupe_key(a, "parana") == dedupe_key(b, "parana")
+
+
+signal_keys = st.sampled_from(["search", "ai-input", "ai-train"])
+signals = st.dictionaries(signal_keys, st.sampled_from(["yes", "no"]), min_size=1)
+
+
+@given(signals, st.text(alphabet=string.printable))
+def test_content_signals_round_trip_and_never_raise(wanted: dict, noise: str) -> None:
+    line = "Content-Signal: " + ", ".join(f"{k}={v}" for k, v in wanted.items())
+    noise_lines = "\n".join(f"# {part}" for part in noise.splitlines())
+    assert parse_content_signals(f"{noise_lines}\nUser-agent: *\n{line}\n") == wanted
+    parse_content_signals(noise)  # arbitrary text must not raise
+
+
+@given(st.text())
+def test_html_to_text_never_raises_and_has_no_blank_or_padded_lines(html: str) -> None:
+    for line in html_to_text(html, "https://x.org/").splitlines():
+        assert line and line == line.strip()

@@ -42,3 +42,5 @@ One file per decision. The decision log in [plan.en.md](../plan.en.md) and [plan
 | [D-17](D-17-haiku-default-model.md) | Claude Haiku 5.5 as the default model | accepted |
 | [D-18](D-18-safeguards.md) | Safeguards: the agent only talks about outings | accepted |
 | [D-19](D-19-supabase-postgres.md) | Supabase (Postgres) as the database of the published demo | accepted |
+| [D-20](D-20-quality-before-pr.md) | Quality before every PR: review, tests without blind spots, CI | accepted |
+| [D-21](D-21-crawler-security.md) | Crawler security: the sites and the model's output are untrusted | accepted |

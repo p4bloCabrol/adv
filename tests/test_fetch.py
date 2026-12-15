@@ -432,9 +432,16 @@ def test_requests_wait_the_polite_pause_between_them(monkeypatch) -> None:
     assert sleeps == [0.5]
 
 
-@pytest.mark.parametrize("status", [301, 304])
+@pytest.mark.parametrize("status", [300, 301, 304, 399])
 def test_a_robots_txt_that_cannot_be_read_as_a_3xx_stops_the_pass(status: int) -> None:
     # Found in code review: a 3xx without Location was read as "no robots.txt" (allow all).
     client, _ = client_for({"https://example.org/robots.txt": (status, "")})
     with pytest.raises(CrawlNotAllowed):
         client.check_permissions()
+
+
+@pytest.mark.parametrize("status", [400, 404, 410])
+def test_a_4xx_robots_txt_means_no_rules(status: int) -> None:
+    # Killed mutants: the 3xx rule must stop at 399, so 400 still means "no robots.txt".
+    client, _ = client_for({"https://example.org/robots.txt": (status, "")})
+    assert client.check_permissions() == {}

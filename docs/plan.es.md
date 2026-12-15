@@ -252,6 +252,7 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
   - `httpx` para HTTP: el cliente estándar moderno, con un transporte simulado para que `pytest` nunca salga a internet;
   - `beautifulsoup4` para sacar scripts, estilos y menús de forma genérica antes de llamar al modelo, sin selectores por sitio (D-08), para ahorrar tokens;
   - `langchain-anthropic` con `init_chat_model("anthropic:<modelo>").with_structured_output(Event)` (D-12);
+  - `anthropic`, el SDK que usa `langchain-anthropic`, declarado de forma directa porque el código atrapa sus tipos de error (lo encontró la revisión de D-20);
   - `tzdata`, porque Python en Windows no trae la base de zonas horarias;
   - `robots.txt` se lee con `urllib.robotparser`, de la librería estándar.
 - **Descartado:** `requests` (no trae transporte simulado); `scrapy` (un framework entero para unas 23 páginas por día); `selectolax` o `lxml` solos (más rápidos, pero menos conocidos, y la velocidad acá no importa).
@@ -286,6 +287,32 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 - **Decisión:** en la etapa 8 la base pasa a Supabase (Postgres). Hasta entonces, SQLite para trabajar en local y para las pruebas. Desde ahora el SQL se escribe para que funcione en los dos (por ejemplo `INSERT … ON CONFLICT`, no `INSERT OR REPLACE`), y todo el acceso a la base está en un solo módulo, así el cambio toca solo ese módulo. Reemplaza en parte a D-09 (SQLite sigue para trabajar en local).
 - **Descartado:** un servidor con disco persistente (Pablo no tiene); Turso (SQLite alojado: menos código para cambiar, pero menos conocido que Supabase).
 - **Se revisa si:** el plan gratuito de Supabase molesta, por ejemplo porque pausa el proyecto después de un tiempo sin uso.
+
+### D-20 · Calidad antes de cada PR: revisión, pruebas sin puntos ciegos y CI
+- **Contexto:** el código de la etapa 2 llegó a `main` sin revisión de código. La segunda pasada real guardó cada evento dos veces: cambió una clave y las filas viejas no tenían migración. Después, una revisión hecha a posteriori encontró 9 problemas reales más que las pruebas y la evaluación no habían detectado. Pablo quiere que cada commit pensado para un PR se revise antes, pruebas que busquen los puntos ciegos, y solo métodos que todavía aporten con los agentes actuales (verificados, no supuestos).
+- **Decisión:**
+  - **Revisión con herramientas oficiales.** El `/code-review` que trae Claude Code (`/code-review medium --include-nits dev...HEAD`) busca errores de lógica y respeta `CLAUDE.md`. Un `REVIEW.md` en la raíz agrega las reglas del proyecto que un revisor genérico no puede saber y le pide comparar el diff con su etapa en el plan. Hace falta `--include-nits`: en Opus 5.5, las violaciones de `CLAUDE.md` salen como nits, que están ocultos por defecto.
+  - **Por ahora, ningún skill de revisión propio.** Que `/code-review` revise contra una especificación no está documentado. Se prueba en el próximo PR, sembrando un requisito faltante. Solo si no lo detecta, se suma un skill chico `pr-spec-review`, adaptado del `code-review` de Matt Pocock (licencia MIT, versión fija, con crédito y sin revisiones recursivas).
+  - **Un skill `verify`** (`.claude/skills/verify/`): Claude Code corre un skill del proyecto con ese nombre antes de cada commit. Corre las pruebas con cobertura, `ruff` y el build de la web si cambió `web/`.
+  - **Pruebas que buscan puntos ciegos:** cobertura de ramas (`pytest-cov`) como mapa; pruebas de propiedades (`hypothesis`) para las funciones puras; pruebas de mutación (`mutmut`), que siembran errores chicos y muestran los que ninguna prueba detecta.
+  - **`ruff`** para el lint y el formato de Python (`oxlint` ya cubre `web/`).
+  - **CI en GitHub Actions:** `ci.yml` corre las pruebas, ruff y el build de la web en cada PR hacia `dev` o `main`, como chequeo obligatorio. `mutation.yml` corre `mutmut` en Linux cuando un PR recibe la etiqueta `mutation`, o a mano: mutmut 3 necesita `fork()` y se cuelga en Windows nativo.
+  - **Las reglas crecen con evidencia:** se agrega una regla cuando un error se repite. Una tecnología nueva suma su linter y nada más hasta entonces.
+- **Descartado:** un skill de revisión por lenguaje (los PRs mezclan lenguajes, y las reglas comunes quedarían duplicadas); instalar el plugin completo `mattpocock-skills` (choca con el `/code-review` incluido, tiene un error abierto en el que los subagentes se multiplican, y se actualiza solo); usar tal cual los revisores globales de Pablo (escritos para un proyecto en TypeScript con Supabase, con una regla de i18n que acá no aplica); correr `mutmut` en local (colgó la máquina de Pablo).
+- **Se valida con:** cada PR tiene una sección "Review" y el CI en verde; el puntaje de mutación antes y después de cada tanda de pruebas nuevas se muestra en el PR.
+- **Se revisa si:** `/code-review` no detecta faltantes respecto de la especificación (entonces se suma `pr-spec-review`), o el tiempo del CI crece tanto que demora los PRs.
+
+### D-21 · Seguridad del rastreador: los sitios y la salida del modelo no son confiables
+- **Contexto:** Pablo preguntó cómo nos defendemos de sitios web con partes inseguras, ya que leemos páginas web y no solo APIs. Ya estaba cubierto: no se ejecuta nada de las páginas (no hay navegador ni JavaScript), se verifican los certificados TLS, el texto de las páginas llega al modelo como dato (D-18) y el modelo de extracción no tiene herramientas, las claves nunca salen, y Socket Security revisa las dependencias en cada PR. Una revisión del código encontró cinco huecos: los links descubiertos podían salir del sitio de la fuente (los patrones miraban solo la ruta); las redirecciones se seguían a cualquier lado; las respuestas no tenían límite de tamaño ni de tipo; el `source_url` que devuelve el modelo se guardaba sin controlar, y se va a mostrar a los usuarios como link (podía pasar un `javascript:` o un link de phishing); y los campos de texto no tenían largo máximo.
+- **Decisión:**
+  - Solo se siguen links https del mismo dominio de la fuente.
+  - Las redirecciones se siguen a mano, hasta 5, y cada salto tiene que quedarse en el dominio de la fuente: una redirección a otro sitio se rechaza antes de pedirla.
+  - Las respuestas se leen de a partes y se cortan a los 5 MB (512 KiB para robots.txt), diga lo que diga `content-length`; las páginas tienen que ser HTML.
+  - Todo lo que devuelve el modelo se trata como entrada no confiable (`ingestion/safety.py`): `source_url` tiene que ser https y del dominio de la fuente, o el evento se rechaza y se cuenta; los campos de texto libre tienen un largo máximo controlado en el código (no en el esquema, porque no se verificó que la salida estructurada acepte `maxLength`).
+  - Regla para la etapa 5, en `REVIEW.md`: el texto de los eventos se muestra como texto, nunca como HTML.
+  - Cada medida tiene una prueba que intenta el ataque y verifica que se bloquea.
+- **Descartado:** un navegador sin interfaz (ejecutaría el JavaScript de los sitios, que es una superficie de ataque mayor, y no hace falta: las dos agendas se generan en el servidor); una librería para sanear HTML (nunca mostramos el HTML, solo extraemos texto de él).
+- **Se revisa si:** una fuente necesita JavaScript para mostrar sus eventos, o los eventos empiezan a enlazar páginas de otros dominios (por ejemplo, sitios de entradas), lo que pediría una lista de dominios permitidos.
 
 ### Pendiente de decidir
 - ~~Qué modelo usar para el agente y cuál para la extracción.~~ Decidido en D-17.

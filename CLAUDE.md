@@ -24,11 +24,29 @@
 
 ## Commands
 
-- `uv run pytest`: Python tests (mocked model only, no paid calls). Python 3.12, managed by uv.
+- `uv run pytest --cov --cov-report=term-missing`: Python tests with branch coverage (fake model only, no paid calls). Python 3.12, managed by uv.
+- `uv run ruff check .` and `uv run ruff format --check .`: Python lint and format.
 - `cd web && npm run build`: type-check and build the web app.
-- `uv run python -m ingestion.run`: the daily ingestion pass (real sites, real model: at most once a day, D-14).
+- `uv run python -m ingestion.run`: the daily ingestion pass (real sites, real model). One visit per site per day (D-14): it skips sites already visited today, even if that visit failed (the alert says why); `--force` visits again, on purpose only.
 - `uv run python -m evals.extraction`: extraction eval with the real model (costs money: run by hand).
+- Never run `mutmut` locally: it needs `fork()` and hangs Windows. It runs on GitHub Actions: add the label `mutation` to a PR, or run the `mutation` workflow by hand.
 - Python packages live at the repo root (no `src/`), so the plan's `python -m ingestion.run`-style commands work as written.
+
+## Testing (D-20)
+
+- `pytest` never touches the network or the real model: fakes and `httpx.MockTransport`. Real-model evals live in `evals/`.
+- Tests check real behavior, not that a fake returns what it was told. Don't extract trivial functions just to test them.
+- Every bug found with real data or in review leaves a test that fails without the fix.
+- Pure functions with many possible inputs get a property test (`hypothesis`) in `tests/test_properties.py`.
+- Coverage is a map of blind spots, not a target. Mutation testing (`mutmut`, on CI) proves them: write tests that kill surviving mutants.
+- Rules grow from evidence: add one when a mistake repeats, not in advance.
+
+## Before a PR (D-20)
+
+1. The `verify` skill: tests with coverage, ruff, and the web build if `web/` changed.
+2. `/code-review medium --include-nits dev...HEAD`. It reads `CLAUDE.md` and `REVIEW.md`. Fix each finding or explain why not.
+3. Only then propose the commit, and open the PR with a "Review" section: findings, what was fixed, what was skipped and why.
+4. CI (`.github/workflows/ci.yml`) must pass. From stage 4 on, also `/security-review`.
 
 ## Git (D-11)
 

@@ -8,6 +8,7 @@
   - `httpx` for HTTP: the modern standard client, with a mock transport so `pytest` never goes online;
   - `beautifulsoup4` to strip scripts, styles and menus generically before calling the model, with no per-site selectors (D-08), to save tokens;
   - `langchain-anthropic` with `init_chat_model("anthropic:<model>").with_structured_output(Event)` (D-12);
+  - `anthropic`, the SDK under `langchain-anthropic`, declared directly because the code catches its error types (found in the D-20 review);
   - `tzdata`, because Python on Windows ships without the time zone database;
   - `robots.txt` is read with the standard library's `urllib.robotparser`.
 - **Discarded:** `requests` (no built-in mock transport); `scrapy` (a whole framework for about 23 pages a day); `selectolax` or `lxml` alone (faster, but less known, and speed doesn't matter here).

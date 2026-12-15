@@ -2,37 +2,54 @@
 
 import datetime as dt
 
-from evals.extraction import evaluate
+from evals.extraction import evaluate, report_path
 from ingestion.models import Cost, Event
 
 
 def ev(title: str, day: int, hour: int | None, cost: Cost = Cost.PAID) -> Event:
     return Event(
-        title=title, start_date=dt.date(2026, 12, day),
+        title=title,
+        start_date=dt.date(2026, 12, day),
         start_time=dt.time(hour, 0) if hour is not None else None,
-        venue="Teatro", cost=cost, source_url="https://x.org/e",
+        venue="Teatro",
+        cost=cost,
+        source_url="https://x.org/e",
     )
 
 
-def expected(title: str, day: int, hour: int | None, cost: str = "paid") -> dict:
-    return {"page": "p1", "title": title, "start_date": f"2026-12-{day:02d}", "end_date": None,
-            "start_time": f"{hour:02d}:00" if hour is not None else None, "cost": cost}
+def expected(title: str, day: int, hour: int | None, cost: str = "paid", page: str = "p1") -> dict:
+    return {
+        "page": page,
+        "title": title,
+        "start_date": f"2026-12-{day:02d}",
+        "end_date": None,
+        "start_time": f"{hour:02d}:00" if hour is not None else None,
+        "cost": cost,
+    }
 
 
-TRUTH = {"events": [
-    expected("La Ciudad Baila", 13, 17), expected("La Ciudad Baila", 13, 19),
-    expected("Coro", 11, 20, "free"), expected("Feria", 12, 17, "free"),
-]}
+TRUTH = {
+    "events": [
+        expected("La Ciudad Baila", 13, 17),
+        expected("La Ciudad Baila", 13, 19),
+        expected("Coro", 11, 20, "free"),
+        expected("Feria", 12, 17, "free"),
+    ]
+}
+CITIES = {"p1": "parana", "p2": "parana", "sf": "santa_fe"}
 
 
 def test_scores_functions_by_time_and_counts_misses_and_inventions() -> None:
-    got = {"p1": [
-        ev("La Ciudad Baila", 13, 19), ev("LA CIUDAD BAILA", 13, 17),  # order and case don't matter
-        ev("Coro", 11, 20, Cost.PAID),                                  # right date, wrong cost
-        ev("Concierto inventado", 20, 21),                              # not on the page
-    ]}
-    result = evaluate(TRUTH, got)
-    assert result["events_missed"] == 1          # Feria
+    got = {
+        "p1": [
+            ev("La Ciudad Baila", 13, 19),
+            ev("LA CIUDAD BAILA", 13, 17),  # order and case don't matter
+            ev("Coro", 11, 20, Cost.PAID),  # right date, wrong cost
+            ev("Concierto inventado", 20, 21),  # not on the page
+        ]
+    }
+    result = evaluate(TRUTH, got, CITIES)
+    assert result["events_missed"] == 1  # Feria
     assert result["events_invented"] == 1
     assert result["date_time"] == 3 / 4
     assert result["cost"] == 2 / 4
@@ -41,4 +58,98 @@ def test_scores_functions_by_time_and_counts_misses_and_inventions() -> None:
 
 def test_two_functions_collapsed_into_one_time_count_as_a_wrong_merge() -> None:
     got = {"p1": [ev("La Ciudad Baila", 13, 17), ev("La Ciudad Baila", 13, 17)]}
-    assert evaluate(TRUTH, got)["distinct_events_wrongly_merged"] == 1
+    assert evaluate(TRUTH, got, CITIES)["distinct_events_wrongly_merged"] == 1
+
+
+def test_same_event_in_two_cities_is_not_a_wrong_merge() -> None:
+    # Found in code review: the eval used a fake city, so this counted as a merge.
+    truth = {
+        "events": [
+            expected("Feria navideña", 20, 18, page="p1"),
+            expected("Feria navideña", 20, 18, page="sf"),
+        ]
+    }
+    got = {"p1": [ev("Feria navideña", 20, 18)], "sf": [ev("Feria navideña", 20, 18)]}
+    assert evaluate(truth, got, CITIES)["distinct_events_wrongly_merged"] == 0
+
+
+def test_labeled_duplicate_pairs_are_measured() -> None:
+    # Found in code review: the metric was hard-coded and measured nothing.
+    truth = {
+        "events": [expected("Coro", 11, 20, page="p1"), expected("Coro", 11, 20, page="p2")],
+        "duplicate_pairs": [
+            [
+                {"page": "p1", "title": "Coro", "start_time": "20:00"},
+                {"page": "p2", "title": "Coro", "start_time": "20:00"},
+            ]
+        ],
+    }
+    merged = {"p1": [ev("Coro", 11, 20)], "p2": [ev("Coro", 11, 20)]}
+    result = evaluate(truth, merged, CITIES)
+    assert result["duplicate_pairs_unmerged"] == 0
+    assert result["distinct_events_wrongly_merged"] == 0
+
+    apart = {"p1": [ev("Coro", 11, 20)], "p2": [ev("Coro", 11, 21)]}  # one time misread
+    assert evaluate(truth, apart, CITIES)["duplicate_pairs_unmerged"] == 1
+
+
+def test_report_path_never_overwrites(tmp_path) -> None:
+    # Found in code review: a second run on the same day overwrote the first.
+    first = report_path(tmp_path, "2026-12-15")
+    assert first.name == "extraction-2026-12-15.md"
+    first.write_text("x")
+    second = report_path(tmp_path, "2026-12-15")
+    assert second.name == "extraction-2026-12-15-run2.md"
+
+
+def test_an_event_returned_twice_is_reported_apart_from_wrong_merges() -> None:
+    # Found in code review: a copy of the same event was counted as invented, and
+    # later as a wrong merge. It is neither: production stores it as one row.
+    got = {"p1": [ev("Coro", 11, 20, Cost.FREE), ev("Coro", 11, 20, Cost.FREE)]}
+    truth = {"events": [expected("Coro", 11, 20, "free")]}
+    result = evaluate(truth, got, CITIES)
+    assert result["events_emitted_twice"] == 1
+    assert result["events_invented"] == 0
+    assert result["distinct_events_wrongly_merged"] == 0
+
+
+def test_report_path_never_reuses_a_name_even_with_gaps(tmp_path) -> None:
+    # Found in code review: counting files picked -run3 when run2 had been deleted.
+    (tmp_path / "extraction-2026-12-15.md").write_text("x")
+    (tmp_path / "extraction-2026-12-15-run3.md").write_text("x")
+    path = report_path(tmp_path, "2026-12-15")
+    assert not path.exists()
+
+
+def test_a_pair_whose_refs_find_the_same_row_is_not_counted_as_merged() -> None:
+    # Found in code review: a ref without start_time matched the same row as its partner.
+    truth = {
+        "events": [expected("La Ciudad Baila", 13, 17), expected("La Ciudad Baila", 13, 19)],
+        "duplicate_pairs": [
+            [
+                {"page": "p1", "title": "La Ciudad Baila"},
+                {"page": "p1", "title": "La Ciudad Baila", "start_time": "17:00"},
+            ]
+        ],
+    }
+    got = {"p1": [ev("La Ciudad Baila", 13, 17), ev("La Ciudad Baila", 13, 19)]}
+    result = evaluate(truth, got, CITIES)
+    assert result["duplicate_pairs_unmerged"] == 1
+    assert result["distinct_events_wrongly_merged"] == 0
+
+
+def test_extra_copies_are_counted_once_and_invented_is_never_negative() -> None:
+    # Found in code review: two leftover copies of a matched event counted 3 times.
+    got = {"p1": [ev("Coro", 11, 20, Cost.FREE)] * 3}
+    truth = {"events": [expected("Coro", 11, 20, "free")]}
+    result = evaluate(truth, got, CITIES)
+    assert (result["events_emitted_twice"], result["events_invented"]) == (2, 0)
+
+
+def test_repeated_copies_are_listed_apart_from_inventions() -> None:
+    # Found in code review: the report's invented count and its list disagreed.
+    got = {"p1": [ev("Coro", 11, 20, Cost.FREE), ev("Coro", 11, 20, Cost.FREE), ev("Otro", 12, 21)]}
+    truth = {"events": [expected("Coro", 11, 20, "free")]}
+    result = evaluate(truth, got, CITIES)
+    assert [e["title"] for e in result["invented"]] == ["Otro"]
+    assert [e["title"] for e in result["repeated"]] == ["Coro"]

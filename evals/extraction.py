@@ -19,12 +19,14 @@ import os
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from langchain_core.callbacks import get_usage_metadata_callback
 
 from ingestion.config import load_env
-from ingestion.extract import DEFAULT_MODEL, default_model, extract_events
+from ingestion.extract import DEFAULT_MODEL, default_model, extract_page
 from ingestion.models import City, Event
+from ingestion.safety import safe_events
 from ingestion.store import dedupe_key, normalize
 
 ROOT = Path(__file__).parent
@@ -39,17 +41,28 @@ def _time(value: dt.time | None) -> str | None:
     return value.isoformat(timespec="minutes") if value else None
 
 
-def as_comparable(event: Event) -> dict:
+def as_comparable(event: Event, city: str) -> dict:
     return {
         "title": event.title,
         "start_date": event.start_date.isoformat(),
         "end_date": event.end_date.isoformat() if event.end_date else None,
         "start_time": _time(event.start_time),
         "cost": event.cost.value,
+        "key": dedupe_key(event, city),  # the key production would store it under
     }
 
 
-def match(expected: list[dict], predicted: list[dict]) -> tuple[list[tuple[dict, dict | None]], list[dict]]:
+def _same_event(row: dict, ref: dict) -> bool:
+    return (
+        row["page"] == ref["page"]
+        and normalize(row["title"]) == normalize(ref["title"])
+        and row["expected"]["start_time"] == ref.get("start_time", row["expected"]["start_time"])
+    )
+
+
+def match(
+    expected: list[dict], predicted: list[dict]
+) -> tuple[list[tuple[dict, dict | None]], list[dict]]:
     """Pair each expected event with a predicted one from the same page.
 
     Same normalized title first; among several (functions of one show), same start time.
@@ -67,39 +80,82 @@ def match(expected: list[dict], predicted: list[dict]) -> tuple[list[tuple[dict,
     return pairs, remaining
 
 
-def evaluate(truth: dict, extracted: dict[str, list[Event]]) -> dict:
+def evaluate(truth: dict, extracted: dict[str, list[Event]], cities: dict[str, str]) -> dict:
+    """Score extracted events against the hand-labeled truth.
+
+    `cities` maps each page to its city, so dedupe keys are the ones production would use.
+    `truth["duplicate_pairs"]` lists pairs of {page, title, start_time} that are the same
+    event seen twice: each pair must end up with the same key.
+    """
     by_page: dict[str, list[dict]] = {}
     for exp in truth["events"]:
         by_page.setdefault(exp["page"], []).append(exp)
 
     rows, invented = [], []
     for page, events in extracted.items():
-        predicted = [as_comparable(e) for e in events]
+        predicted = [as_comparable(e, cities[page]) for e in events]
         pairs, leftovers = match(by_page.get(page, []), predicted)
         invented += [{"page": page, **p} for p in leftovers]
         for exp, got in pairs:
             date_ok = got is not None and all(
                 got[k] == exp[k] for k in ("start_date", "end_date", "start_time")
             )
-            rows.append({
-                "page": page, "title": exp["title"], "expected": exp, "got": got,
-                "date_time_ok": date_ok, "cost_ok": got is not None and got["cost"] == exp["cost"],
-            })
+            rows.append(
+                {
+                    "page": page,
+                    "title": exp["title"],
+                    "expected": exp,
+                    "got": got,
+                    "date_time_ok": date_ok,
+                    "cost_ok": got is not None and got["cost"] == exp["cost"],
+                }
+            )
+
+    unmerged = merged_pairs = 0
+    pairs_once = {
+        json.dumps(pair, sort_keys=True): pair for pair in truth.get("duplicate_pairs", [])
+    }
+    for first, second in pairs_once.values():
+        a = next((r for r in rows if _same_event(r, first)), None)
+        b = next((r for r in rows if _same_event(r, second)), None)
+        found = a is not None and b is not None and a is not b and a["got"] and b["got"]
+        if found and a["got"]["key"] == b["got"]["key"]:
+            merged_pairs += 1
+        else:
+            unmerged += 1
+    # Two different expected events stored under one key: production would merge them.
+    matched_keys = [r["got"]["key"] for r in rows if r["got"] is not None]
+    collisions = len(matched_keys) - len(set(matched_keys))
+    # The model returned the same event twice: harmless in production (one row), but shown.
+    seen_keys, inventions, repeats = set(matched_keys), [], []
+    for event in invented:  # the first copy of an unmatched event is invented; the rest repeat
+        (repeats if event["key"] in seen_keys else inventions).append(event)
+        seen_keys.add(event["key"])
 
     total = len(truth["events"])
-    found = [e for page_events in extracted.values() for e in page_events]
-    keys = [dedupe_key(e, "x") for e in found]
     return {
         "events_expected": total,
         "events_missed": sum(r["got"] is None for r in rows),
-        "events_invented": len(invented),
+        "events_invented": len(inventions),
         "date_time": sum(r["date_time_ok"] for r in rows) / total,
         "cost": sum(r["cost_ok"] for r in rows) / total,
-        "duplicate_pairs_unmerged": len(truth.get("duplicate_pairs", [])),  # none to merge yet
-        "distinct_events_wrongly_merged": len(keys) - len(set(keys)),
+        "duplicate_pairs_unmerged": unmerged,
+        "distinct_events_wrongly_merged": collisions - merged_pairs,
+        "events_emitted_twice": len(repeats),
         "rows": rows,
-        "invented": invented,
+        "invented": inventions,
+        "repeated": repeats,
     }
+
+
+def report_path(folder: Path, stamp: str) -> Path:
+    """extraction-<date>.md, then -run2, -run3... on the same day: never overwrite a report."""
+    path = folder / f"extraction-{stamp}.md"
+    run = 2
+    while path.exists():
+        path = folder / f"extraction-{stamp}-run{run}.md"
+        run += 1
+    return path
 
 
 def write_report(result: dict, model_id: str, usage: dict, seconds: float, today: dt.date) -> Path:
@@ -113,9 +169,21 @@ def write_report(result: dict, model_id: str, usage: dict, seconds: float, today
     def verdict(name: str) -> str:
         return "PASS" if result[name] >= TARGETS[name] else "FAIL"
 
+    failed_pages = result.get("pages_failed", [])
+    warning = (
+        [
+            f"**Warning:** {len(failed_pages)} page(s) failed to extract "
+            f"({', '.join(failed_pages)}): "
+            "API or parse errors, not model mistakes. Scores are not comparable; run again.",
+            "",
+        ]
+        if failed_pages
+        else []
+    )
     lines = [
         f"# Extraction eval · {stamp}",
         "",
+        *warning,
         f"Model `{model_id}` · {result['events_expected']} hand-labeled events · "
         f"pages captured {today.isoformat()} · {seconds:.0f} s · "
         f"{input_tokens:,} input + {output_tokens:,} output tokens ≈ US$ {cost_usd:.4f}",
@@ -130,6 +198,9 @@ def write_report(result: dict, model_id: str, usage: dict, seconds: float, today
         f"{'PASS' if result['distinct_events_wrongly_merged'] == 0 else 'FAIL'} |",
         f"| Events missed | {result['events_missed']} | | |",
         f"| Events invented | {result['events_invented']} | | |",
+        f"| Events returned twice by the model | {result['events_emitted_twice']} | | |",
+        f"| Events production would reject as unsafe (D-21) "
+        f"| {result.get('events_rejected_by_safety', 0)} | 0 | |",
         "",
     ]
     errors = [r for r in result["rows"] if not (r["date_time_ok"] and r["cost_ok"])]
@@ -144,14 +215,22 @@ def write_report(result: dict, model_id: str, usage: dict, seconds: float, today
         lines.append("")
     if result["invented"]:
         lines += ["## Invented events", ""]
-        lines += [f"- {e['page']}: {e['title']} ({e['start_date']} {e['start_time']})" for e in result["invented"]]
+        lines += [
+            f"- {e['page']}: {e['title']} ({e['start_date']} {e['start_time']})"
+            for e in result["invented"]
+        ]
         lines.append("")
 
-    path = REPORTS_DIR / f"extraction-{stamp}.md"
+    path = report_path(REPORTS_DIR, stamp)
     path.write_text("\n".join(lines), encoding="utf-8")
-    summary = {k: v for k, v in result.items() if k not in ("rows", "invented")}
-    summary.update(model=model_id, input_tokens=input_tokens, output_tokens=output_tokens,
-                   cost_usd=round(cost_usd, 6), seconds=round(seconds, 1))
+    summary = {k: v for k, v in result.items() if k not in ("rows", "invented", "repeated")}
+    summary.update(
+        model=model_id,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cost_usd=round(cost_usd, 6),
+        seconds=round(seconds, 1),
+    )
     path.with_suffix(".json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return path
 
@@ -165,16 +244,27 @@ def main() -> int:
     model = default_model()
 
     extracted: dict[str, list[Event]] = {}
+    failed_pages: list[str] = []
+    rejected_by_safety = 0
     started = time.monotonic()
     with get_usage_metadata_callback() as usage:
         for page in index:
             text = (PAGES_DIR / f"{page['page']}.txt").read_text(encoding="utf-8")
             city = City.SANTA_FE if page["city"] == "santa_fe" else City.PARANA
-            extracted[page["page"]] = extract_events(model, text, page["url"], city, today)
+            found = extract_page(model, text, page["url"], city, today)
+            if found is None:  # API or parse failure: not a model mistake, so not scored
+                failed_pages.append(page["page"])
+            extracted[page["page"]] = found or []
+            # Production drops events that fail the D-21 checks; scoring keeps them, but the
+            # report says how many production would have rejected.
+            _, dropped = safe_events(found or [], urlsplit(page["url"]).hostname or "")
+            rejected_by_safety += dropped
             print(f"{page['page']}: {len(extracted[page['page']])} events", flush=True)
     seconds = time.monotonic() - started
 
-    result = evaluate(truth, extracted)
+    result = evaluate(truth, extracted, {page["page"]: page["city"] for page in index})
+    result["pages_failed"] = failed_pages
+    result["events_rejected_by_safety"] = rejected_by_safety
     report = write_report(result, model_id, usage.usage_metadata, seconds, today)
     print(report.read_text(encoding="utf-8"))
     return 0

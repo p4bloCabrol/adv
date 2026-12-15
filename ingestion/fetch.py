@@ -109,9 +109,10 @@ class PoliteClient:
             raise RobotsUnreachable(f"network error reading {robots_url}: {error}") from error
         # RFC 9309: 5xx means "assume everything is disallowed"; 401/403 are treated the same
         # way by Python's own RobotFileParser, and 429 (too many requests) like a 5xx.
-        # Any other 4xx means there is no robots.txt.
+        # Any other 4xx means there is no robots.txt. A 3xx still here (no Location, or a
+        # 304) means the rules could not be read: stop, as for a 5xx (D-21 fails closed).
         status = response.status
-        if status in (401, 403, 429) or status >= 500:
+        if status in (401, 403, 429) or 300 <= status < 400 or status >= 500:
             raise CrawlNotAllowed(f"{robots_url} answered {status}: not crawling")
         robots_txt = response.text if status == 200 else ""
 

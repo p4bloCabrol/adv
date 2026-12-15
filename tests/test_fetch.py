@@ -289,3 +289,152 @@ def test_a_redirect_with_parser_tricks_is_refused() -> None:
     with pytest.raises(UnsafeResponse):
         html_client(handler).fetch("https://example.org/agenda")
     assert len(requested) == 1
+
+
+# --- Mutation testing (D-20): each test below kills mutants that survived the first run. ---
+
+
+def test_content_signal_trailing_comments_and_other_lines_are_ignored() -> None:
+    robots = (
+        "User-agent: *\n"
+        "Disallow: /buscar?ai-input=no\n"
+        "Content-Signal: search=yes # a comment # with ai-input=no inside\n"
+    )
+    assert parse_content_signals(robots) == {"search": "yes"}
+
+
+def test_a_404_robots_body_is_not_read_as_rules() -> None:
+    client, _ = client_for(
+        {
+            "https://example.org/robots.txt": (404, "User-agent: *\nDisallow: /\n"),
+            "https://example.org/agenda": (200, "<html>ok</html>"),
+        }
+    )
+    client.check_permissions()
+    assert client.fetch("https://example.org/agenda") == "<html>ok</html>"
+
+
+def test_robots_rules_for_our_own_user_agent_are_obeyed() -> None:
+    rules = "User-agent: adonde-vamos-bot\nDisallow: /agenda\n\nUser-agent: *\nAllow: /\n"
+    client, _ = client_for({"https://example.org/robots.txt": (200, rules)})
+    client.check_permissions()
+    with pytest.raises(CrawlNotAllowed):
+        client.fetch("https://example.org/agenda")
+
+
+def test_a_redirect_into_a_path_disallowed_for_our_user_agent_is_refused() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/agenda":
+            return httpx.Response(302, headers={"location": "/privado/x"})
+        raise AssertionError("the disallowed page must not be requested")
+
+    client = html_client(handler)
+    client._robots.parse(["User-agent: adonde-vamos-bot", "Disallow: /privado/"])
+    with pytest.raises(CrawlNotAllowed):
+        client.fetch("https://example.org/agenda")
+
+
+@pytest.mark.parametrize("redirects, ok", [(5, True), (6, False)])
+def test_up_to_five_redirects_are_followed(redirects: int, ok: bool) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        hop = int(request.url.params.get("hop", "0"))
+        if hop < redirects:
+            return httpx.Response(302, headers={"location": f"/agenda?hop={hop + 1}"})
+        return httpx.Response(200, text="<p>ok</p>", headers=HTML)
+
+    client = html_client(handler)
+    if ok:
+        assert client.fetch("https://example.org/agenda") == "<p>ok</p>"
+    else:
+        with pytest.raises(UnsafeResponse):
+            client.fetch("https://example.org/agenda")
+
+
+def test_a_200_with_a_location_header_is_a_page_not_a_redirect() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<p>ok</p>", headers={**HTML, "location": "/otra"})
+
+    assert html_client(handler).fetch("https://example.org/agenda") == "<p>ok</p>"
+
+
+def test_a_failed_page_reports_its_status_and_url() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, headers=HTML)
+
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        html_client(handler).fetch("https://example.org/agenda")
+    assert error.value.response.status_code == 404
+    assert str(error.value.request.url) == "https://example.org/agenda"
+
+
+def test_size_caps_are_inclusive(monkeypatch) -> None:
+    from ingestion import fetch as fetch_module
+
+    monkeypatch.setattr(fetch_module, "MAX_PAGE_BYTES", 10)
+    body = b"<p>12345</p>"[:10]
+
+    def declared(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers=HTML, content=body)  # content-length: 10
+
+    def streamed(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers=HTML, content=iter([body[:4], body[4:]]))
+
+    for handler in (declared, streamed):
+        assert html_client(handler).fetch("https://example.org/agenda") == body.decode()
+
+
+def test_an_html_page_without_type_may_start_with_spaces_or_html_tag() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"\n   <HTML><p>ok</p></HTML>")
+
+    assert "ok" in html_client(handler).fetch("https://example.org/agenda")
+
+
+def test_pages_are_decoded_with_their_charset_and_bad_bytes_do_not_crash() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/latin":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html; charset=iso-8859-1"},
+                content="<p>Paraná</p>".encode("latin-1"),
+            )
+        return httpx.Response(200, headers=HTML, content=b"<p>ok \xff</p>")
+
+    client = html_client(handler)
+    assert client.fetch("https://example.org/latin") == "<p>Paraná</p>"
+    assert client.fetch("https://example.org/bad") == "<p>ok �</p>"
+
+
+def test_requests_wait_the_polite_pause_between_them(monkeypatch) -> None:
+    from ingestion import fetch as fetch_module
+
+    clock = {"now": 100.0}
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock["now"] += seconds
+
+    monkeypatch.setattr(fetch_module.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(fetch_module.time, "sleep", sleep)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<p>ok</p>", headers=HTML)
+
+    client = html_client(handler)
+    client.pause_seconds = 2.0
+    client.fetch("https://example.org/a")  # the first request never waits
+    clock["now"] = 101.5
+    client.fetch("https://example.org/b")  # 1.5 s after the last one: waits 0.5 s
+    clock["now"] = 104.0
+    client.fetch("https://example.org/c")  # exactly 2 s after: no wait
+    assert sleeps == [0.5]
+
+
+@pytest.mark.parametrize("status", [301, 304])
+def test_a_robots_txt_that_cannot_be_read_as_a_3xx_stops_the_pass(status: int) -> None:
+    # Found in code review: a 3xx without Location was read as "no robots.txt" (allow all).
+    client, _ = client_for({"https://example.org/robots.txt": (status, "")})
+    with pytest.raises(CrawlNotAllowed):
+        client.check_permissions()

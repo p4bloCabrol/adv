@@ -2,7 +2,7 @@ import httpx
 import pytest
 
 from ingestion.clean import html_to_text, is_widget_link
-from ingestion.sources import PARANA, SANTA_FE, walk
+from ingestion.sources import PARANA, SANTA_FE, links_matching, walk
 
 LISTING_SF_1 = """
 <html><head><script>track()</script><style>p{}</style></head><body>
@@ -221,3 +221,64 @@ def test_detail_pages_stop_after_too_many_failures() -> None:
     assert walk(PARANA, fetch, on_skip=lost.append) == []
     assert len(requested) == 1 + PARANA.max_pages  # the listing, then max_pages failures
     assert len(lost) == 40
+
+
+def test_html_to_text_link_edge_cases_give_exact_text() -> None:
+    html = (
+        "<p>Inicio</p>"
+        "<a>Sin destino</a>"  # no href at all
+        '<a href="">Vacío</a>'
+        '<a href="#arriba">Arriba</a>'
+        '<a href="http://[roto">Roto</a>'  # urljoin raises ValueError
+        '<a href="/landingsagenda/x"> <img src="a.png"> </a>'  # only an image and spaces
+        '<a href="/entradas">Comprar<br>entradas</a>'
+    )
+    text = html_to_text(html, "https://www.parana.gob.ar/agenda")
+    assert text == (
+        "Inicio\nSin destino\nVacío\nArriba\nRoto\n"
+        "Comprar entradas <https://www.parana.gob.ar/entradas>"
+    )
+
+
+def test_links_matching_skips_anchors_without_href_and_malformed_ones() -> None:
+    html = '<a name="top">top</a><a href="http://[roto">x</a><a href="/landingsagenda/real">z</a>'
+    found = links_matching(html, "https://www.parana.gob.ar/agenda", PARANA.detail_pattern)
+    assert found == ["https://www.parana.gob.ar/landingsagenda/real"]
+
+
+def test_listing_failures_stop_exactly_at_the_cap_and_report_each_lost_url() -> None:
+    urls = [f"https://agenda.santafeciudad.gov.ar/eventos/?pno={n}" for n in range(2, 30)]
+    requested: list[str] = []
+    lost: list[str] = []
+
+    def fetch(url: str) -> str:
+        requested.append(url)
+        if url == SANTA_FE.start_url:
+            return "".join(f'<a href="{u}">p</a>' for u in urls)
+        raise httpx.ConnectTimeout("timed out", request=httpx.Request("GET", url))
+
+    walk(SANTA_FE, fetch, on_skip=lost.append)
+    assert requested == [SANTA_FE.start_url] + urls[: SANTA_FE.max_pages]
+    assert lost == urls  # the ones tried and failed, then the ones never tried, in order
+
+
+def test_a_failing_detail_page_is_reported_by_its_url() -> None:
+    lost: list[str] = []
+
+    def fetch(url: str) -> str:
+        if url == PARANA.start_url:
+            return '<a href="/landingsagenda/roto">e</a>'
+        raise httpx.ConnectTimeout("down", request=httpx.Request("GET", url))
+
+    walk(PARANA, fetch, on_skip=lost.append)
+    assert lost == ["https://www.parana.gob.ar/landingsagenda/roto"]
+
+
+def test_listing_pages_that_link_back_are_fetched_once() -> None:
+    page_2 = "https://agenda.santafeciudad.gov.ar/eventos/?pno=2"
+    page_3 = "https://agenda.santafeciudad.gov.ar/eventos/?pno=3"
+    links = f'<a href="{page_2}">2</a><a href="{page_3}">3</a>'
+    fetch, requested = fake_fetch({SANTA_FE.start_url: links, page_2: links, page_3: links})
+
+    walk(SANTA_FE, fetch)
+    assert requested == [SANTA_FE.start_url, page_2, page_3]

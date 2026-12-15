@@ -84,3 +84,25 @@ def test_links_with_parser_tricks_are_never_followed() -> None:
     # Found in code review: "\\@" makes Python and browsers disagree on the host.
     html = '<a href="https://evil.example\\@www.parana.gob.ar/landingsagenda/x">x</a>'
     assert links_matching(html, "https://www.parana.gob.ar/agenda", PARANA.detail_pattern) == []
+
+
+def test_one_unsafe_event_does_not_hide_the_rest() -> None:
+    events = [
+        event(source_url="https://evil.example/a"),
+        event(source_url="https://evil.example/b"),
+        event(title="Xmas", source_url="https://www.parana.gob.ar/landingsagenda/Xmas"),
+    ]
+    kept, rejected = safe_events(events, HOST)
+    assert ([e.title for e in kept], rejected) == (["Xmas"], 2)
+
+
+def test_source_url_length_limit_is_inclusive() -> None:
+    base = "https://www.parana.gob.ar/landingsagenda/"
+    at_limit = base + "a" * (MAX_LENGTHS["source_url"] - len(base))
+    assert safe_events([event(source_url=at_limit)], HOST)[1] == 0
+    assert safe_events([event(source_url=at_limit + "a")], HOST)[1] == 1
+
+
+def test_a_field_exactly_at_its_limit_is_left_whole() -> None:
+    title = "A" * MAX_LENGTHS["title"]
+    assert cap_lengths(event(title=title)).title == title

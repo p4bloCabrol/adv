@@ -5,14 +5,17 @@ Hypothesis generates hundreds of inputs per test and shrinks any failure to the 
 
 import datetime as dt
 import string
+from urllib.parse import urlsplit
 
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from ingestion.clean import html_to_text
-from ingestion.dates import _WEEKDAYS, fix_year, year_for_weekday
+from ingestion.clean import html_to_text, is_widget_link
+from ingestion.dates import _WEEKDAYS, _shift_years, fix_year, year_for_weekday
 from ingestion.fetch import parse_content_signals
 from ingestion.models import Cost, Event
+from ingestion.safety import has_url_tricks, is_safe_source_url
+from ingestion.sources import PARANA, links_matching
 from ingestion.store import dedupe_key, normalize
 
 TODAY = dt.date(2026, 12, 15)
@@ -95,3 +98,54 @@ def test_content_signals_round_trip_and_never_raise(wanted: dict, noise: str) ->
 def test_html_to_text_never_raises_and_has_no_blank_or_padded_lines(html: str) -> None:
     for line in html_to_text(html, "https://x.org/").splitlines():
         assert line and line == line.strip()
+
+
+# --- D-21: URL checks, fed with the tricks a hostile page could try ---
+
+HOST = "www.parana.gob.ar"
+urls = st.one_of(
+    st.text(),
+    st.builds(
+        "{}://{}/{}".format,
+        st.sampled_from(["https", "http", "javascript", "data", ""]),
+        st.sampled_from(
+            [HOST, "evil.example", f"{HOST}.evil.example", f"evil.example\\@{HOST}", f"u@{HOST}"]
+        ),
+        st.text(),
+    ),
+)
+
+
+@given(urls)
+def test_a_safe_source_url_is_always_plain_https_on_the_source_host(url: str) -> None:
+    if is_safe_source_url(url, HOST):  # never raises, whatever the text
+        parts = urlsplit(url)
+        assert (parts.scheme, parts.hostname) == ("https", HOST)
+        assert not has_url_tricks(url)
+
+
+@given(st.lists(urls, max_size=5))
+def test_links_matching_only_returns_plain_https_links_on_the_same_host(hrefs: list[str]) -> None:
+    html = "".join(f'<a href="{href}">x</a>' for href in hrefs)
+    for url in links_matching(html, f"https://{HOST}/agenda", PARANA.detail_pattern):
+        parts = urlsplit(url)
+        assert (parts.scheme, parts.hostname) == ("https", HOST)
+        assert not has_url_tricks(url)
+        assert PARANA.detail_pattern.search(url)
+
+
+@given(st.text(alphabet=string.ascii_lowercase, min_size=1, max_size=10))
+def test_widget_links_match_by_host_not_by_substring(label: str) -> None:
+    assert is_widget_link(f"https://{label}.facebook.com/share")
+    assert not is_widget_link(f"https://{label}facebook.com.example/entradas")
+
+
+@given(st.dates(), st.integers(min_value=-5, max_value=5))
+def test_shift_years_keeps_month_and_day_except_29_february(date: dt.date, years: int) -> None:
+    assume(dt.MINYEAR <= date.year + years <= dt.MAXYEAR)
+    shifted = _shift_years(date, years)
+    assert (shifted.year, shifted.month) == (date.year + years, date.month)
+    if (date.month, date.day) == (2, 29):
+        assert shifted.day in (28, 29)
+    else:
+        assert shifted.day == date.day

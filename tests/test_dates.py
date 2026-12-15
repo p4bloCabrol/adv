@@ -58,3 +58,8 @@ def test_fix_year_survives_an_end_date_on_29_february() -> None:
         event(dt.date(2027, 12, 10), Weekday.THURSDAY, end=dt.date(2028, 2, 29)), TODAY
     )
     assert (moved.start_date, moved.end_date) == (dt.date(2026, 12, 10), dt.date(2027, 2, 28))
+
+
+def test_29_february_is_found_when_last_year_had_none() -> None:
+    # Killed mutant: skipping a non-leap year must not stop the search for the next years.
+    assert year_for_weekday(29, 2, Weekday.TUESDAY, dt.date(2027, 3, 1)) == 2028

@@ -30,7 +30,11 @@ TRANSIENT_API_ERRORS = (
 )
 # Errors caused by this page's content (too long, rejected input): the page fails, the
 # source goes on. If every page hits them, the "pages lost" alert in run.py fires.
-PAGE_API_ERRORS = (anthropic.BadRequestError, anthropic.ContentTooLargeError)
+PAGE_API_ERRORS = (
+    anthropic.BadRequestError,
+    anthropic.ContentTooLargeError,
+    anthropic.UnprocessableEntityError,
+)
 
 # A cleaned agenda page is about 3,000 characters. Anything far larger is cut: it keeps the
 # request inside the context window and caps what one page can cost.
@@ -111,10 +115,3 @@ def extract_page(
         log.warning("the model returned nothing for %s", page_url)
         return None
     return [fix_year(event, today) for event in result.events]
-
-
-def extract_events(
-    model: StructuredModel, page_text: str, page_url: str, city: City, today: dt.date
-) -> list[Event]:
-    """Like extract_page, but a failed page counts as a page without events."""
-    return extract_page(model, page_text, page_url, city, today) or []

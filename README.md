@@ -37,7 +37,7 @@ cd web && npm install && npm run build
 |---|---|---|
 | 1. Repo skeleton | done | 0.1.0 |
 | 2. Event ingestion | done | 0.2.1 |
-| 3. Minimal console agent | done | 0.3.0 |
+| 3. Minimal console agent | done | 0.3.1 |
 | 4. API | | 0.4.0 |
 | 5. Web app | | 0.5.0 |
 | 6. Outing memory | | 0.6.0 |

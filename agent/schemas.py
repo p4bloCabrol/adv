@@ -47,7 +47,14 @@ class Profile(BaseModel):
         default=None, description="Time of day in the user's words, e.g. 'a la tarde'."
     )
     origin_city: City | None = Field(
-        default=None, description="City the group starts from, if stated or obvious."
+        default=None,
+        description="City the group starts from, if the request says it. If it doesn't, leave "
+        "null: the code sets Paraná and marks it as assumed (D-23).",
+    )
+    origin_city_assumed: bool = Field(
+        default=False,
+        description="Filled in by the code: true when the request named no city and Paraná was "
+        "assumed, so the app can show it and the user can correct it (D-23).",
     )
     transport: str | None = Field(
         default=None, description="How they move (car, bus, on foot), if stated."
@@ -69,6 +76,15 @@ class Step(BaseModel):
     approx_cost_ars: int | None = Field(
         default=None,
         description="Approximate cost in pesos, only if a tool gave a price. Never guessed.",
+    )
+    venue: str | None = Field(
+        default=None, description="Filled in by the code from the tool result (D-23): leave null."
+    )
+    address: str | None = Field(
+        default=None, description="Filled in by the code from the tool result (D-23): leave null."
+    )
+    city: City | None = Field(
+        default=None, description="Filled in by the code from the tool result (D-23): leave null."
     )
     event_id: str | None = Field(
         default=None, description="The event_id from search_events, when the step is an event."
@@ -97,9 +113,9 @@ class Plan(BaseModel):
     total_cost_ars: int | None = Field(
         default=None, description="Total in pesos, only if every paid step has a price."
     )
-    crosses_to_santa_fe: bool = Field(
+    crosses_tunnel: bool = Field(
         default=False,
-        description="True if the group starts in Paraná and a step is in Santa Fe (tunnel).",
+        description="Filled in by the code (D-23): true when a step is in the other city.",
     )
     toll_ars: int | None = Field(
         default=None, description="Tunnel toll in pesos, only if a tool gave it. Else null."

@@ -86,7 +86,7 @@ The reference screens are in `docs/design/`. The web app (stage 5) and the schem
   - rank number, title and risk tag (low in cyan, medium in gray);
   - summary: number of stops · duration · total cost;
   - steps on a timeline, each with time, name, short detail and cost tag (`Gratis`, `A la gorra`, `[$]`);
-  - notice for crossing to Santa Fe through the tunnel, with the toll, when it applies;
+  - notice for crossing the tunnel to the other city (either way), with the toll, when it applies (D-23);
   - signals for (✓, cyan) and against (!, pink) (D-05);
   - a 1–2 sentence explanation;
   - "Vamos con este plan" (primary, magenta) and "Cambiar algo" buttons.
@@ -103,8 +103,8 @@ The reference screens are in `docs/design/`. The web app (stage 5) and the schem
 
 ### What the design requires from the `Recommendation` schema
 - `profile`: people, kids' ages, day and time slot, transport, budget cap.
-- `Plan`: title, risk (`low | medium | high`), signals (`signals_for[]`, `signals_against[]`), explanation, duration, total cost, crossing to Santa Fe (and toll).
-- `Step`: time, name, detail, cost (`free | pay_what_you_want | paid`, with an approximate amount when paid), `place_id` or `event_id`.
+- `Plan`: title, risk (`low | medium | high`), signals (`signals_for[]`, `signals_against[]`), explanation, duration, total cost, tunnel crossing (and toll) (D-23).
+- `Step`: time, name, detail, venue, address and city (D-23), cost (`free | pay_what_you_want | paid`, with an approximate amount when paid), `place_id` or `event_id`.
 - The bracketed texts in the design (`[PRESUPUESTO]`, `[$ TOTAL]`, `[PEAJE]`, `[$]`) are data we don't have yet: they are never invented. They come from the request, from Places or from the database, and if there is no data no number is shown.
 
 ## Plan by stages
@@ -129,7 +129,7 @@ Claude Code builds the app one stage at a time: each stage is a branch and a PR,
    - FastAPI with `POST /chat` (SSE, with `session_id`), `POST /outings/{id}/result` and `GET /history`.
    - **Done when:** every endpoint has tests with the mocked model, without real calls.
 5. **Web app.**
-   - Chat with progressive response, the plan cards from the design (steps with times, cost tag, Santa Fe crossing notice, risk with text) and the List / Map toggle.
+   - Chat with progressive response, the plan cards from the design (steps with times, cost tag, tunnel crossing notice, risk with text) and the List / Map toggle.
    - Installable on the phone (manifest and service worker). Brand colors and logo.
    - **Done when:** the request → plans → pick a plan flow works on the phone against the local API.
 6. **Outing memory.**
@@ -240,7 +240,7 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
   - **Santa Fe:** `agenda.santafeciudad.gov.ar` (WordPress). `robots.txt` only blocks `/wp-admin/`. The RSS feed holds only the WordPress sample post, the events REST route answers 401, and there is no iCal. The data is current (with years), and each card has title, dates, time, venue, category and cost ("Gratuito" or "Arancelado", no amounts). The `/eventos/` listing has about 4 pages (`?pno=N`).
   - **Paraná:** `www.parana.gob.ar/agenda`. `robots.txt` has no rules, only a content-signals block with no values set. The RSS feed is news, not events, and the open data portal has no events dataset. The listing has 2 pages mixing past and upcoming events. Each event has a detail page (`/landingsagenda/<slug>`) with day, time, venue and address, organizer and a free-text price. Dates have no year.
 - **Decision:** crawl the HTML of those two agendas:
-  - Santa Fe: every page of `/eventos/`;
+  - Santa Fe: every page of `/eventos/` plus each event's detail page (amended 2026-12-16: the listing has no address, the detail page does; see D-23);
   - Paraná: every page of `/agenda` plus each event's detail page.
   - Rules: one pass per day; an identifying user agent with the repo URL; check `robots.txt` and the content signals on every pass, and stop if a signal forbids AI use (`ai-input=no`); a pause between requests; always store and show the source link.
   - For Paraná, the year is the one (last, this or next) where that day and month fall on the stated weekday, closest to today. Code checks it, not the model: "Jueves 10 de diciembre" seen on 14/12/2026 is 2026, even though it already happened.
@@ -330,6 +330,16 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
   - `pytest` never calls Places: tests use a mock transport.
 - **Discarded:** basic fields only (the agent would have nothing to judge risk with); rating without reviews (cheaper by US$ 5 per 1,000, but the risk would rest on a number with no reason behind it); the `googlemaps` Python package (it targets the legacy API, and `httpx` is already here).
 - **Revisit if:** monthly calls get near the free 1,000, or the eval shows reviews don't change the risk the agent gives.
+
+### D-23 · Every step says where, and the group's city comes first
+- **Context:** the first real runs of the agent (stage 3) showed two gaps. Plans never said where each step was: `Step` had no venue or address, so not even Paraná's stored addresses reached the user, and Santa Fe events had no address at all because only the listings were read (D-14), which don't show it; each event's detail page does ("Dónde: Ríos de Gula, 1 de enero 1400, Santa Fe", checked on 2026-12-16). And both cities were searched the same way, so a group with no city stated got plans across the tunnel. Pablo: the place is key; looking it up on Google is a bad strategy; the group's own city comes first and the other one is plan B.
+- **Decision:**
+  - Each `Step` carries `venue`, `address` and `city`, filled in by code from what the tool returned (the event row, or the Places result), never by the model.
+  - Santa Fe is crawled like Paraná: listings plus each event's detail page (amends D-14). That is about 35 more pages and model calls per daily pass (about 70 s of polite pauses and under one US cent of Haiku); failures stay capped as before.
+  - The group's city comes first and the other city is plan B. If the request doesn't say the city, it is Paraná, and the profile shows it so the user can correct it.
+  - Crossing the tunnel is decided in code from the steps' cities (`crosses_tunnel`, either way). It adds a signal against, and plans in the group's own city are ranked before plan-B plans, then by risk.
+- **Discarded:** looking up event venues on Google Places (a second source can disagree with the agenda, costs a call per event, and the agenda already has the address); asking for the city on every request (one more question on almost every request, when most users are in Paraná).
+- **Revisit if:** users from Santa Fe become the majority, or a source stops publishing addresses.
 
 ### Pending decisions
 - ~~Which model to use for the agent and which for extraction.~~ Decided in D-17.

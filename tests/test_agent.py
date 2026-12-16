@@ -14,7 +14,7 @@ from agent import places
 from agent.core import NO_BACKED_PLANS, OUT_OF_SCOPE, recommend
 from agent.guards import MAX_REQUEST_CHARS
 from agent.schemas import Kind, Plan, Profile, Recommendation, Step
-from agent.tools import MAX_DAYS, MAX_EVENTS, Returned, make_tools, query_events
+from agent.tools import MAX_DAYS, MAX_EVENTS, Returned, Where, make_tools, query_events
 from ingestion import store
 from ingestion.dates import LOCAL_TZ
 from ingestion.models import City, Cost, Event
@@ -257,7 +257,7 @@ def test_search_events_records_what_it_returned(db) -> None:
     returned = Returned()
     search_events, _ = make_tools(db, NOW, returned)
     search_events.invoke({"date_from": "2026-12-19", "date_to": "2026-12-19"})
-    assert returned.event_ids == {titeres_id(db)}
+    assert returned.events == {titeres_id(db): Where("Parque Urquiza", None, City.PARANA)}
 
 
 # --- Google Places -------------------------------------------------------------------------
@@ -330,7 +330,7 @@ def test_the_places_tool_tells_the_model_when_places_is_down(db, monkeypatch) ->
     returned = Returned()
     _, search_places = make_tools(db, NOW, returned, places_client())
     reply = search_places.invoke({"query": "x", "city": "parana"})
-    assert "not available" in reply and returned.place_ids == set()
+    assert "not available" in reply and returned.places == {}
 
 
 # --- D-12: what the model reads ------------------------------------------------------------
@@ -460,7 +460,8 @@ def test_plans_are_ranked_by_risk_before_keeping_three() -> None:
         intro="x",
         plans=[plan("high", 1), plan("medium", 2), plan("high", 3), plan("low", 4)],
     )
-    kept = keep_backed_plans(answer, Returned({"e1", "e2", "e3", "e4"}, set()))
+    here = Where("Lugar", None, City.PARANA)
+    kept = keep_backed_plans(answer, Returned({f"e{n}": here for n in range(1, 5)}))
     assert [p.title for p in kept.plans] == ["p4", "p2", "p1"]
 
 
@@ -522,3 +523,143 @@ def test_sharing_a_connection_across_threads_needs_a_serialized_sqlite(monkeypat
     with pytest.raises(RuntimeError):
         store.connect(":memory:", across_threads=True)
     store.connect(":memory:").close()  # the default stays usable
+
+
+# --- D-23: every step says where, and the group's city comes first --------------------------
+
+
+def test_each_step_gets_where_from_the_tool_never_from_the_model(db) -> None:
+    from agent.core import keep_backed_plans
+
+    step = Step(
+        name="Títeres",
+        detail="x",
+        cost="free",
+        event_id="e1",
+        venue="Inventado",
+        address="Calle Falsa 123",
+        city="santa_fe",
+    )
+    answer = Recommendation(kind="plans", intro="x", plans=[plan_with(step)])
+    real = Where("Parque Urquiza", "Av. Laurencena s/n", City.PARANA)
+    [plan] = keep_backed_plans(answer, Returned({"e1": real})).plans
+    placed = plan.steps[0]
+    assert (placed.venue, placed.address, placed.city) == (
+        "Parque Urquiza",
+        "Av. Laurencena s/n",
+        City.PARANA,
+    )
+
+
+def test_no_city_means_parana_and_the_other_city_is_plan_b() -> None:
+    from agent.core import TUNNEL_SIGNAL, keep_backed_plans
+
+    def plan(event_id: str, risk: str) -> Plan:
+        step = Step(name=event_id, detail="x", cost="free", event_id=event_id)
+        return plan_with(step).model_copy(update={"title": event_id, "risk": risk})
+
+    own_words = plan("in_santa_fe", "low").model_copy(
+        update={"signals_against": ["Hay que cruzar a Santa Fe (viaje y peaje)", "Sin sombra"]}
+    )
+    answer = Recommendation(kind="plans", intro="x", plans=[own_words, plan("in_parana", "medium")])
+    returned = Returned(
+        {
+            "in_santa_fe": Where("Estación Belgrano", "Bv. Gálvez 1150", City.SANTA_FE),
+            "in_parana": Where("Parque Urquiza", None, City.PARANA),
+        }
+    )
+    kept = keep_backed_plans(answer, returned)
+
+    assert kept.profile.origin_city == City.PARANA
+    assert [p.title for p in kept.plans] == ["in_parana", "in_santa_fe"]  # plan B goes last
+    parana, santa_fe = kept.plans
+    assert (parana.crosses_tunnel, santa_fe.crosses_tunnel) == (False, True)
+    # Found in a real run: the model wrote its own crossing signal and the code added another.
+    assert santa_fe.signals_against == ["Sin sombra", TUNNEL_SIGNAL]
+    assert TUNNEL_SIGNAL not in parana.signals_against
+
+
+def test_from_santa_fe_a_step_in_parana_crosses_the_tunnel() -> None:
+    from agent.core import keep_backed_plans
+
+    step = Step(name="Teatro", detail="x", cost="paid", event_id="e1")
+    answer = Recommendation(
+        kind="plans", intro="x", profile=Profile(origin_city="santa_fe"), plans=[plan_with(step)]
+    )
+    [plan] = keep_backed_plans(
+        answer, Returned({"e1": Where("Teatro 3 de Febrero", None, City.PARANA)})
+    ).plans
+    assert plan.crosses_tunnel is True
+
+
+@pytest.mark.parametrize(
+    "address, city",
+    [
+        ("Av. Laurencena 100, E3100 Paraná, Entre Ríos, Argentina", City.PARANA),
+        ("Paraná 3200, S3000 Santa Fe de la Vera Cruz, Santa Fe, Argentina", City.SANTA_FE),
+        ("Ruta 168 km 0, Santa Fe, Argentina", City.SANTA_FE),
+        ("Av. Corrientes 1000, C1043 Buenos Aires, Argentina", None),
+        (None, None),
+    ],
+)
+def test_the_city_of_a_place_comes_from_its_province(address, city) -> None:
+    assert places.city_of(address) == city
+
+
+def test_a_place_with_no_known_province_takes_the_searched_city(db, monkeypatch) -> None:
+    monkeypatch.setenv("GOOGLE_PLACES_API_KEY", "test-key")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"places": [{**PLACE, "formattedAddress": "Costanera"}]})
+
+    returned = Returned()
+    _, search_places = make_tools(
+        db, NOW, returned, httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    search_places.invoke({"query": "heladería", "city": "santa_fe"})
+    assert returned.places["ChIJ123"] == Where("Heladería Costanera", "Costanera", City.SANTA_FE)
+
+
+def test_signals_on_a_plan_that_does_not_cross_are_kept_whatever_they_say() -> None:
+    # Found in review: "cruzar" or "peaje" in any signal used to delete it, crossing or not.
+    from agent.core import keep_backed_plans
+
+    step = Step(name="Plaza", detail="x", cost="free", event_id="e1")
+    signals = ["Hay que cruzar la avenida con los chicos", "Estacionamiento con peaje"]
+    plan = plan_with(step).model_copy(update={"signals_against": signals})
+    answer = Recommendation(kind="plans", intro="x", plans=[plan])
+    [kept] = keep_backed_plans(answer, Returned({"e1": Where("Plaza", None, City.PARANA)})).plans
+    assert kept.signals_against == signals
+
+
+def test_a_step_citing_an_event_and_a_place_at_once_is_dropped() -> None:
+    # Found in review: the place's city was ignored, so the crossing came out wrong.
+    from agent.core import keep_backed_plans
+
+    both = Step(name="x", detail="x", cost="free", event_id="e1", place_id="p1")
+    answer = Recommendation(kind="plans", intro="x", plans=[plan_with(both)])
+    returned = Returned(
+        {"e1": Where("A", None, City.PARANA)}, {"p1": Where("B", None, City.SANTA_FE)}
+    )
+    assert keep_backed_plans(answer, returned).plans == []
+
+
+@pytest.mark.parametrize("stated, assumed", [(None, True), ("parana", False), ("santa_fe", False)])
+def test_the_profile_says_when_parana_was_assumed(stated, assumed) -> None:
+    from agent.core import keep_backed_plans
+
+    step = Step(name="x", detail="x", cost="free", event_id="e1")
+    answer = Recommendation(
+        kind="plans", intro="x", profile=Profile(origin_city=stated), plans=[plan_with(step)]
+    )
+    kept = keep_backed_plans(answer, Returned({"e1": Where("A", None, City.PARANA)}))
+    assert kept.profile.origin_city == (stated or "parana")
+    assert kept.profile.origin_city_assumed is assumed
+
+
+def test_an_empty_stored_address_reaches_the_user_as_null(db) -> None:
+    db.execute("UPDATE events SET address = '', venue = ''")
+    returned = Returned()
+    search_events, _ = make_tools(db, NOW, returned)
+    search_events.invoke({"date_from": "2026-12-19", "date_to": "2026-12-19"})
+    assert list(returned.events.values()) == [Where(None, None, City.PARANA)]

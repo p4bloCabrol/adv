@@ -79,6 +79,20 @@ def search_text(query: str, city: City, client: httpx.Client | None = None) -> l
     return [_reduce(place) for place in found[:MAX_RESULTS]]
 
 
+def city_of(address: str | None) -> City | None:
+    """Paraná or Santa Fe, from the province at the end of a Google formatted address.
+
+    The province, not the city name: a Santa Fe address can be on a street called Paraná.
+    """
+    parts = [part.strip().lower() for part in (address or "").split(",")]
+    provinces = parts[-3:]  # "..., E3100 Paraná, Entre Ríos, Argentina"
+    if any(p in ("entre ríos", "entre rios") for p in provinces):
+        return City.PARANA
+    if any(p == "santa fe" for p in provinces):
+        return City.SANTA_FE
+    return None
+
+
 def _reduce(place: dict) -> dict:
     """Only the fields the agent needs; review text cut short and kept as data (D-18)."""
     reviews = [
@@ -92,7 +106,8 @@ def _reduce(place: dict) -> dict:
     return {
         "place_id": place.get("id"),
         "name": (place.get("displayName") or {}).get("text"),
-        "address": place.get("formattedAddress"),
+        "address": place.get("formattedAddress") or None,
+        "city": city_of(place.get("formattedAddress")),
         "maps_url": place.get("googleMapsUri"),
         "rating": place.get("rating"),
         "rating_count": place.get("userRatingCount"),

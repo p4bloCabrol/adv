@@ -7,6 +7,7 @@ run it by hand, not in pytest.
 Metrics (plan, "How we validate"):
 - date_time: start date, end date and start time all correct. Target >= 90%.
 - cost: free / pay_what_you_want / paid classified correctly. Target >= 85%.
+- where: venue and address of events labeled with a place (D-23). Target >= 90%.
 - duplicates: hand-marked pairs left unmerged, and distinct events wrongly merged. Target 0.
 Also reported: missed events, invented events, tokens and cost.
 """
@@ -32,7 +33,8 @@ from ingestion.store import dedupe_key, normalize
 ROOT = Path(__file__).parent
 PAGES_DIR = ROOT / "pages"
 REPORTS_DIR = ROOT / "reports"
-TARGETS = {"date_time": 0.90, "cost": 0.85}
+TARGETS = {"date_time": 0.90, "cost": 0.85, "where": 0.90}
+MIN_SHORT_VENUE_WORDS = 3
 # USD per million tokens (input, output), from Anthropic's pricing; used only for the report.
 PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00)}
 
@@ -48,8 +50,43 @@ def as_comparable(event: Event, city: str) -> dict:
         "end_date": event.end_date.isoformat() if event.end_date else None,
         "start_time": _time(event.start_time),
         "cost": event.cost.value,
+        "venue": event.venue or None,
+        "address": event.address or None,
         "key": dedupe_key(event, city),  # the key production would store it under
     }
+
+
+def _same_venue(expected: str | None, got: str | None) -> bool:
+    """The venue the page gives, word for word, possibly inside a longer name ("Sala Mayor.
+    Centro Cultural Juan L. Ortiz"). A shorter name counts only if it keeps at least
+    MIN_SHORT_VENUE_WORDS of the expected words ("Museo Sor Josefa"), so "Centro" or "Santa
+    Fe" never pass. No expected venue means the model must return none."""
+    if expected is None:
+        return not got
+    want, have = normalize(expected).split(), normalize(got or "").split()
+    if not have:
+        return False
+    if _contains(have, want):
+        return True
+    return len(have) >= MIN_SHORT_VENUE_WORDS and set(have) <= set(want)
+
+
+def _contains(words: list[str], part: list[str]) -> bool:
+    return any(words[i : i + len(part)] == part for i in range(len(words) - len(part) + 1))
+
+
+def _street(address: str | None) -> str | None:
+    """Street and number, the part before the first comma, normalized: the city, province
+    and postcode after it vary in how they're written."""
+    return normalize(address.split(",")[0]) or None if address else None
+
+
+def same_place(expected: dict, got: dict) -> bool:
+    """Venue and address match (D-23). The venue may be shorter or longer ("Sala Mayor,
+    Teatro 3 de Febrero"); the street and number must be exactly the same (60 is not 600)."""
+    return _same_venue(expected["venue"], got["venue"]) and _street(expected["address"]) == _street(
+        got["address"]
+    )
 
 
 def _same_event(row: dict, ref: dict) -> bool:
@@ -108,6 +145,10 @@ def evaluate(truth: dict, extracted: dict[str, list[Event]], cities: dict[str, s
                     "got": got,
                     "date_time_ok": date_ok,
                     "cost_ok": got is not None and got["cost"] == exp["cost"],
+                    # Only events labeled with a place are scored on it (D-23).
+                    "where_ok": None
+                    if "venue" not in exp
+                    else (got is not None and same_place(exp, got)),
                 }
             )
 
@@ -133,12 +174,18 @@ def evaluate(truth: dict, extracted: dict[str, list[Event]], cities: dict[str, s
         seen_keys.add(event["key"])
 
     total = len(truth["events"])
+    placed = [r["where_ok"] for r in rows if r["where_ok"] is not None]
+    placed += [False] * sum(  # labeled events on pages that failed to come back at all
+        "venue" in e for e in truth["events"] if e["page"] not in extracted
+    )
     return {
         "events_expected": total,
         "events_missed": sum(r["got"] is None for r in rows),
         "events_invented": len(inventions),
         "date_time": sum(r["date_time_ok"] for r in rows) / total,
         "cost": sum(r["cost_ok"] for r in rows) / total,
+        "where": sum(placed) / len(placed) if placed else 0.0,
+        "events_with_place": len(placed),
         "duplicate_pairs_unmerged": unmerged,
         "distinct_events_wrongly_merged": collisions - merged_pairs,
         "events_emitted_twice": len(repeats),
@@ -158,7 +205,9 @@ def report_path(folder: Path, stamp: str) -> Path:
     return path
 
 
-def write_report(result: dict, model_id: str, usage: dict, seconds: float, today: dt.date) -> Path:
+def write_report(
+    result: dict, model_id: str, usage: dict, seconds: float, captured: tuple[dt.date, dt.date]
+) -> Path:
     REPORTS_DIR.mkdir(exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y-%m-%d")
     input_tokens = sum(u.get("input_tokens", 0) for u in usage.values())
@@ -185,13 +234,16 @@ def write_report(result: dict, model_id: str, usage: dict, seconds: float, today
         "",
         *warning,
         f"Model `{model_id}` · {result['events_expected']} hand-labeled events · "
-        f"pages captured {today.isoformat()} · {seconds:.0f} s · "
+        f"pages captured {captured[0].isoformat()} to {captured[1].isoformat()} · "
+        f"{seconds:.0f} s · "
         f"{input_tokens:,} input + {output_tokens:,} output tokens ≈ US$ {cost_usd:.4f}",
         "",
         "| Metric | Result | Target | |",
         "|---|---|---|---|",
         f"| Date and time correct | {result['date_time']:.0%} | ≥ 90% | {verdict('date_time')} |",
         f"| Cost classified correctly | {result['cost']:.0%} | ≥ 85% | {verdict('cost')} |",
+        f"| Venue and address correct ({result['events_with_place']} labeled events) "
+        f"| {result['where']:.0%} | ≥ 90% | {verdict('where')} |",
         f"| Duplicate pairs left unmerged | {result['duplicate_pairs_unmerged']} | 0 | "
         f"{'PASS' if result['duplicate_pairs_unmerged'] == 0 else 'FAIL'} |",
         f"| Distinct events wrongly merged | {result['distinct_events_wrongly_merged']} | 0 | "
@@ -203,13 +255,17 @@ def write_report(result: dict, model_id: str, usage: dict, seconds: float, today
         f"| {result.get('events_rejected_by_safety', 0)} | 0 | |",
         "",
     ]
-    errors = [r for r in result["rows"] if not (r["date_time_ok"] and r["cost_ok"])]
+    errors = [
+        r
+        for r in result["rows"]
+        if not (r["date_time_ok"] and r["cost_ok"] and r["where_ok"] is not False)
+    ]
     if errors:
         lines += ["## Errors", "", "| Page | Event | Expected | Got |", "|---|---|---|---|"]
         for r in errors:
             exp = r["expected"]
-            fields = ("start_date", "end_date", "start_time", "cost")
-            want = ", ".join(f"{k}={exp[k]}" for k in fields)
+            fields = ("start_date", "end_date", "start_time", "cost", "venue", "address")
+            want = ", ".join(f"{k}={exp.get(k)}" for k in fields)
             got = "missed" if r["got"] is None else ", ".join(f"{k}={r['got'][k]}" for k in fields)
             lines.append(f"| {r['page']} | {r['title']} | {want} | {got} |")
         lines.append("")
@@ -251,7 +307,7 @@ def main() -> int:
         for page in index:
             text = (PAGES_DIR / f"{page['page']}.txt").read_text(encoding="utf-8")
             city = City.SANTA_FE if page["city"] == "santa_fe" else City.PARANA
-            found = extract_page(model, text, page["url"], city, today)
+            found = extract_page(model, text, page["url"], city, captured_on(page, truth))
             if found is None:  # API or parse failure: not a model mistake, so not scored
                 failed_pages.append(page["page"])
             extracted[page["page"]] = found or []
@@ -265,9 +321,23 @@ def main() -> int:
     result = evaluate(truth, extracted, {page["page"]: page["city"] for page in index})
     result["pages_failed"] = failed_pages
     result["events_rejected_by_safety"] = rejected_by_safety
-    report = write_report(result, model_id, usage.usage_metadata, seconds, today)
-    print(report.read_text(encoding="utf-8"))
+    dates = sorted(captured_on(page, truth) for page in index) or [today]
+    report = write_report(result, model_id, usage.usage_metadata, seconds, (dates[0], dates[-1]))
+    print_report(report.read_text(encoding="utf-8"))
     return 0
+
+
+def captured_on(page: dict, truth: dict) -> dt.date:
+    """The day a page was saved: the model reads it as "today" to resolve years (D-14)."""
+    return dt.date.fromisoformat(page.get("captured", truth["today"]))
+
+
+def print_report(text: str, stream=None) -> None:
+    """Print in UTF-8: Windows consoles and pipes default to cp1252, which has no "≈"."""
+    stream = stream or sys.stdout
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8")
+    print(text, file=stream)
 
 
 if __name__ == "__main__":

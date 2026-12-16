@@ -1,42 +1,680 @@
 {
-  "about": "Hand-labeled ground truth for the extraction eval (D-08). Written by reading evals/pages/*.txt, not from model output. Pages captured on 2026-12-14 (today for the eval). Reviewed by: PENDING (Pablo).",
+  "about": "Hand-labeled ground truth for the extraction eval (D-08, D-23). Written by reading evals/pages/*.txt, not from model output. sf-1 and sf-2 are Santa Fe listing pages and pr-* Paraná event pages, captured on 2026-12-14 (truth 'today'). sf-01 to sf-20 are Santa Fe event pages captured on 2026-12-16 (index 'captured'); their fields come from each page's labeled blocks (Fecha, Hora, Lugar, Costo). venue and address are labeled where the eval scores them (Santa Fe event pages and Paraná). Reviewed by: PENDING (Pablo).",
   "today": "2026-12-14",
-  "pages_without_events": ["pr-00"],
-  "duplicate_pairs": [],
-  "duplicate_pairs_note": "No cross-source duplicates exist in this capture: the two sources cover different cities. The three functions of 'La Ciudad Baila' (pr-09) must stay three separate events.",
+  "pages_without_events": [
+    "pr-00"
+  ],
+  "duplicate_pairs": [
+    [
+      {
+        "page": "sf-1",
+        "title": "Andar la calle. Una sombra de hierba | Muestra",
+        "start_time": null
+      },
+      {
+        "page": "sf-01",
+        "title": "Andar la calle. Una sombra de hierba | Muestra",
+        "start_time": null
+      }
+    ],
+    [
+      {
+        "page": "sf-1",
+        "title": "LOS HIJOS, Tucumán veinte años después (1996 - 2001) | Muestra",
+        "start_time": "08:00"
+      },
+      {
+        "page": "sf-02",
+        "title": "LOS HIJOS, Tucumán veinte años después (1996 – 2001) | Muestra",
+        "start_time": "08:00"
+      }
+    ],
+    [
+      {
+        "page": "sf-1",
+        "title": "Río abajo | Muestra",
+        "start_time": "09:00"
+      },
+      {
+        "page": "sf-03",
+        "title": "Río abajo | Muestra",
+        "start_time": "09:00"
+      }
+    ],
+    [
+      {
+        "page": "sf-1",
+        "title": "Actividades en Puerto Plaza",
+        "start_time": "18:00"
+      },
+      {
+        "page": "sf-04",
+        "title": "Actividades en Puerto Plaza",
+        "start_time": "18:00"
+      }
+    ],
+    [
+      {
+        "page": "sf-1",
+        "title": "Diseña Santa Fe",
+        "start_time": "18:00"
+      },
+      {
+        "page": "sf-05",
+        "title": "Diseña Santa Fe",
+        "start_time": "18:00"
+      }
+    ],
+    [
+      {
+        "page": "sf-2",
+        "title": "Activaciones en Diseña Santa Fe | Compartimos el territorio",
+        "start_time": "18:00"
+      },
+      {
+        "page": "sf-06",
+        "title": "Activaciones en Diseña Santa Fe | Compartimos el territorio",
+        "start_time": "18:00"
+      }
+    ],
+    [
+      {
+        "page": "sf-2",
+        "title": "Detectives de lo invisible",
+        "start_time": "18:00"
+      },
+      {
+        "page": "sf-08",
+        "title": "Detectives de lo invisible",
+        "start_time": "18:00"
+      }
+    ],
+    [
+      {
+        "page": "sf-2",
+        "title": "Talleres culturales barriales",
+        "start_time": "18:00"
+      },
+      {
+        "page": "sf-10",
+        "title": "Talleres culturales barriales",
+        "start_time": "18:00"
+      }
+    ]
+  ],
+  "duplicate_pairs_note": "Each pair is one event seen on two pages: a Santa Fe listing page (sf-1, sf-2) and that event's own page (sf-01...). Production must store each pair once, under one dedupe key. The two sources cover different cities, so there are no cross-source duplicates. The three functions of 'La Ciudad Baila' (pr-09) must stay three separate events. Left out on purpose: 'Museo de la ciudad | temporada navideña' (sf-2) is 'Temporada navideña | Muestra' (sf-07); the site titles it differently on its listing and on its page, and production no longer extracts listings (D-23), so this duplicate can't happen there. sf-11 mentions the sf-14 taller with a link to its page: it is read there, not on sf-11.",
   "events": [
-    {"page": "sf-1", "title": "Andar la calle. Una sombra de hierba | Muestra", "start_date": "2026-10-23", "end_date": "2027-02-07", "start_time": null, "end_time": null, "all_day": true, "cost": "free"},
-    {"page": "sf-1", "title": "LOS HIJOS, Tucumán veinte años después (1996 - 2001) | Muestra", "start_date": "2026-11-28", "end_date": "2027-03-05", "start_time": "08:00", "end_time": "20:00", "all_day": false, "cost": "free"},
-    {"page": "sf-1", "title": "Agenda de verano en Ribera Shopping", "start_date": "2026-12-01", "end_date": "2026-12-24", "start_time": null, "end_time": null, "all_day": true, "cost": "free"},
-    {"page": "sf-1", "title": "Río abajo | Muestra", "start_date": "2026-12-06", "end_date": "2027-02-19", "start_time": "09:00", "end_time": "12:00", "all_day": false, "cost": "free"},
-    {"page": "sf-1", "title": "Actividades en Puerto Plaza", "start_date": "2026-12-08", "end_date": "2026-12-21", "start_time": "18:00", "end_time": "20:00", "all_day": false, "cost": "free"},
-    {"page": "sf-1", "title": "Fuimos otros bajo este mismo cielo | Muestra", "start_date": "2026-12-11", "end_date": "2027-02-26", "start_time": null, "end_time": null, "all_day": true, "cost": "free"},
-    {"page": "sf-1", "title": "Diseña Santa Fe", "start_date": "2026-12-12", "end_date": "2026-12-21", "start_time": "18:00", "end_time": "23:00", "all_day": false, "cost": "free"},
-    {"page": "sf-1", "title": "Gulalá Feria", "start_date": "2026-12-13", "end_date": "2026-12-15", "start_time": "12:00", "end_time": "18:00", "all_day": false, "cost": "free"},
-    {"page": "sf-1", "title": "Activaciones en Diseña Santa Fe | ¡Creá tu abanico!", "start_date": "2026-12-14", "end_date": null, "start_time": "19:00", "end_time": "19:45", "all_day": false, "cost": "free"},
-    {"page": "sf-1", "title": "Memorabilia: los rostros de nuestra ciudad", "start_date": "2026-12-15", "end_date": null, "start_time": "09:30", "end_time": null, "all_day": false, "cost": "free"},
-
-    {"page": "sf-2", "title": "Activaciones en Diseña Santa Fe | Spray personalizado", "start_date": "2026-12-15", "end_date": null, "start_time": "18:00", "end_time": "18:45", "all_day": false, "cost": "free"},
-    {"page": "sf-2", "title": "Activaciones en Diseña Santa Fe | Compartimos el territorio", "start_date": "2026-12-16", "end_date": null, "start_time": "18:00", "end_time": "18:45", "all_day": false, "cost": "free"},
-    {"page": "sf-2", "title": "Activaciones en Diseña Santa Fe | Lo de siempre, a tu manera. Salsitas y dips para transformar tus comidas", "start_date": "2026-12-16", "end_date": null, "start_time": "19:00", "end_time": "19:45", "all_day": false, "cost": "free"},
-    {"page": "sf-2", "title": "Museo de la ciudad | temporada navideña", "start_date": "2026-12-17", "end_date": "2027-01-08", "start_time": "08:00", "end_time": "18:00", "all_day": false, "cost": "free"},
-    {"page": "sf-2", "title": "Activaciones en Diseña Santa Fe | Antotipia botánica", "start_date": "2026-12-17", "end_date": null, "start_time": "18:00", "end_time": "18:45", "all_day": false, "cost": "free"},
-    {"page": "sf-2", "title": "Detectives de lo invisible", "start_date": "2026-12-17", "end_date": null, "start_time": "18:00", "end_time": "19:00", "all_day": false, "cost": "free"},
-    {"page": "sf-2", "title": "Activaciones en Diseña Santa Fe | Saboreá el momento. Picaditas con onda", "start_date": "2026-12-17", "end_date": null, "start_time": "19:00", "end_time": "19:45", "all_day": false, "cost": "free"},
-    {"page": "sf-2", "title": "Activaciones en Diseña Santa Fe | Little fashion designers", "start_date": "2026-12-18", "end_date": null, "start_time": "18:00", "end_time": "18:45", "all_day": false, "cost": "free"},
-    {"page": "sf-2", "title": "Fotear la calle", "start_date": "2026-12-18", "end_date": null, "start_time": "18:00", "end_time": "20:00", "all_day": false, "cost": "free"},
-    {"page": "sf-2", "title": "Talleres culturales barriales", "start_date": "2026-12-18", "end_date": null, "start_time": "18:00", "end_time": null, "all_day": false, "cost": "free"},
-
-    {"page": "pr-03", "title": "Adorable Puente", "start_date": "2026-12-10", "end_date": null, "start_time": "21:00", "end_time": null, "all_day": false, "cost": "paid"},
-    {"page": "pr-04", "title": "De Ensueño y Pasión", "start_date": "2026-12-10", "end_date": null, "start_time": "20:00", "end_time": null, "all_day": false, "cost": "paid"},
-    {"page": "pr-05", "title": "Concierto Navideño Coro", "start_date": "2026-12-11", "end_date": null, "start_time": "20:00", "end_time": null, "all_day": false, "cost": "free"},
-    {"page": "pr-06", "title": "Muestra de Danza – Estudio de Arte Carla Tista", "start_date": "2026-12-12", "end_date": null, "start_time": "20:00", "end_time": null, "all_day": false, "cost": "paid"},
-    {"page": "pr-07", "title": "Feria Honoria Bustos – Edición Navidad", "start_date": "2026-12-12", "end_date": null, "start_time": "17:00", "end_time": "23:00", "all_day": false, "cost": "free"},
-    {"page": "pr-08", "title": "Varietales presenta “Quinta Frecuencia”", "start_date": "2026-12-12", "end_date": null, "start_time": "21:00", "end_time": null, "all_day": false, "cost": "paid"},
-    {"page": "pr-09", "title": "La Ciudad Baila – División X", "start_date": "2026-12-13", "end_date": null, "start_time": "17:00", "end_time": null, "all_day": false, "cost": "paid"},
-    {"page": "pr-09", "title": "La Ciudad Baila – División X", "start_date": "2026-12-13", "end_date": null, "start_time": "19:00", "end_time": null, "all_day": false, "cost": "paid"},
-    {"page": "pr-09", "title": "La Ciudad Baila – División X", "start_date": "2026-12-13", "end_date": null, "start_time": "21:00", "end_time": null, "all_day": false, "cost": "paid"},
-    {"page": "pr-10", "title": "Nocturna Vocal (2ª Edición) – Música de Película", "start_date": "2026-12-15", "end_date": null, "start_time": "21:00", "end_time": null, "all_day": false, "cost": "paid"},
-    {"page": "pr-11", "title": "Muestra Anual de Danzas – Instituto Pirouette", "start_date": "2026-12-16", "end_date": null, "start_time": "21:00", "end_time": null, "all_day": false, "cost": "paid"}
+    {
+      "page": "sf-1",
+      "title": "Andar la calle. Una sombra de hierba | Muestra",
+      "start_date": "2026-10-23",
+      "end_date": "2027-02-07",
+      "start_time": null,
+      "end_time": null,
+      "all_day": true,
+      "cost": "free"
+    },
+    {
+      "page": "sf-1",
+      "title": "LOS HIJOS, Tucumán veinte años después (1996 - 2001) | Muestra",
+      "start_date": "2026-11-28",
+      "end_date": "2027-03-05",
+      "start_time": "08:00",
+      "end_time": "20:00",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-1",
+      "title": "Agenda de verano en Ribera Shopping",
+      "start_date": "2026-12-01",
+      "end_date": "2026-12-24",
+      "start_time": null,
+      "end_time": null,
+      "all_day": true,
+      "cost": "free"
+    },
+    {
+      "page": "sf-1",
+      "title": "Río abajo | Muestra",
+      "start_date": "2026-12-06",
+      "end_date": "2027-02-19",
+      "start_time": "09:00",
+      "end_time": "12:00",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-1",
+      "title": "Actividades en Puerto Plaza",
+      "start_date": "2026-12-08",
+      "end_date": "2026-12-21",
+      "start_time": "18:00",
+      "end_time": "20:00",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-1",
+      "title": "Fuimos otros bajo este mismo cielo | Muestra",
+      "start_date": "2026-12-11",
+      "end_date": "2027-02-26",
+      "start_time": null,
+      "end_time": null,
+      "all_day": true,
+      "cost": "free"
+    },
+    {
+      "page": "sf-1",
+      "title": "Diseña Santa Fe",
+      "start_date": "2026-12-12",
+      "end_date": "2026-12-21",
+      "start_time": "18:00",
+      "end_time": "23:00",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-1",
+      "title": "Gulalá Feria",
+      "start_date": "2026-12-13",
+      "end_date": "2026-12-15",
+      "start_time": "12:00",
+      "end_time": "18:00",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-1",
+      "title": "Activaciones en Diseña Santa Fe | ¡Creá tu abanico!",
+      "start_date": "2026-12-14",
+      "end_date": null,
+      "start_time": "19:00",
+      "end_time": "19:45",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-1",
+      "title": "Memorabilia: los rostros de nuestra ciudad",
+      "start_date": "2026-12-15",
+      "end_date": null,
+      "start_time": "09:30",
+      "end_time": null,
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-2",
+      "title": "Activaciones en Diseña Santa Fe | Spray personalizado",
+      "start_date": "2026-12-15",
+      "end_date": null,
+      "start_time": "18:00",
+      "end_time": "18:45",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-2",
+      "title": "Activaciones en Diseña Santa Fe | Compartimos el territorio",
+      "start_date": "2026-12-16",
+      "end_date": null,
+      "start_time": "18:00",
+      "end_time": "18:45",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-2",
+      "title": "Activaciones en Diseña Santa Fe | Lo de siempre, a tu manera. Salsitas y dips para transformar tus comidas",
+      "start_date": "2026-12-16",
+      "end_date": null,
+      "start_time": "19:00",
+      "end_time": "19:45",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-2",
+      "title": "Museo de la ciudad | temporada navideña",
+      "start_date": "2026-12-17",
+      "end_date": "2027-01-08",
+      "start_time": "08:00",
+      "end_time": "18:00",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-2",
+      "title": "Activaciones en Diseña Santa Fe | Antotipia botánica",
+      "start_date": "2026-12-17",
+      "end_date": null,
+      "start_time": "18:00",
+      "end_time": "18:45",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-2",
+      "title": "Detectives de lo invisible",
+      "start_date": "2026-12-17",
+      "end_date": null,
+      "start_time": "18:00",
+      "end_time": "19:00",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-2",
+      "title": "Activaciones en Diseña Santa Fe | Saboreá el momento. Picaditas con onda",
+      "start_date": "2026-12-17",
+      "end_date": null,
+      "start_time": "19:00",
+      "end_time": "19:45",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-2",
+      "title": "Activaciones en Diseña Santa Fe | Little fashion designers",
+      "start_date": "2026-12-18",
+      "end_date": null,
+      "start_time": "18:00",
+      "end_time": "18:45",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-2",
+      "title": "Fotear la calle",
+      "start_date": "2026-12-18",
+      "end_date": null,
+      "start_time": "18:00",
+      "end_time": "20:00",
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "sf-2",
+      "title": "Talleres culturales barriales",
+      "start_date": "2026-12-18",
+      "end_date": null,
+      "start_time": "18:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "free"
+    },
+    {
+      "page": "pr-03",
+      "title": "Adorable Puente",
+      "start_date": "2026-12-10",
+      "end_date": null,
+      "start_time": "21:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "paid",
+      "venue": "Centro Cultural Juan L. Ortiz",
+      "address": "Racedo 250"
+    },
+    {
+      "page": "pr-04",
+      "title": "De Ensueño y Pasión",
+      "start_date": "2026-12-10",
+      "end_date": null,
+      "start_time": "20:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "paid",
+      "venue": "Teatro 3 de Febrero",
+      "address": "25 de Junio 60"
+    },
+    {
+      "page": "pr-05",
+      "title": "Concierto Navideño Coro",
+      "start_date": "2026-12-11",
+      "end_date": null,
+      "start_time": "20:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "free",
+      "venue": "Centro Cultural Juan L. Ortiz",
+      "address": "Racedo 250"
+    },
+    {
+      "page": "pr-06",
+      "title": "Muestra de Danza – Estudio de Arte Carla Tista",
+      "start_date": "2026-12-12",
+      "end_date": null,
+      "start_time": "20:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "paid",
+      "venue": "Teatro 3 de Febrero",
+      "address": "25 de Junio 60"
+    },
+    {
+      "page": "pr-07",
+      "title": "Feria Honoria Bustos – Edición Navidad",
+      "start_date": "2026-12-12",
+      "end_date": null,
+      "start_time": "17:00",
+      "end_time": "23:00",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Centro Cultural Juan L. Ortiz",
+      "address": "Racedo 250"
+    },
+    {
+      "page": "pr-08",
+      "title": "Varietales presenta “Quinta Frecuencia”",
+      "start_date": "2026-12-12",
+      "end_date": null,
+      "start_time": "21:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "paid",
+      "venue": "Centro Cultural Juan L. Ortiz",
+      "address": "Racedo 250"
+    },
+    {
+      "page": "pr-09",
+      "title": "La Ciudad Baila – División X",
+      "start_date": "2026-12-13",
+      "end_date": null,
+      "start_time": "17:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "paid",
+      "venue": "Teatro 3 de Febrero",
+      "address": "25 de Junio 60"
+    },
+    {
+      "page": "pr-09",
+      "title": "La Ciudad Baila – División X",
+      "start_date": "2026-12-13",
+      "end_date": null,
+      "start_time": "19:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "paid",
+      "venue": "Teatro 3 de Febrero",
+      "address": "25 de Junio 60"
+    },
+    {
+      "page": "pr-09",
+      "title": "La Ciudad Baila – División X",
+      "start_date": "2026-12-13",
+      "end_date": null,
+      "start_time": "21:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "paid",
+      "venue": "Teatro 3 de Febrero",
+      "address": "25 de Junio 60"
+    },
+    {
+      "page": "pr-10",
+      "title": "Nocturna Vocal (2ª Edición) – Música de Película",
+      "start_date": "2026-12-15",
+      "end_date": null,
+      "start_time": "21:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "paid",
+      "venue": "Teatro 3 de Febrero",
+      "address": "25 de Junio 60"
+    },
+    {
+      "page": "pr-11",
+      "title": "Muestra Anual de Danzas – Instituto Pirouette",
+      "start_date": "2026-12-16",
+      "end_date": null,
+      "start_time": "21:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "paid",
+      "venue": "Teatro 3 de Febrero",
+      "address": "25 de Junio 60"
+    },
+    {
+      "page": "sf-01",
+      "title": "Andar la calle. Una sombra de hierba | Muestra",
+      "start_date": "2026-10-23",
+      "end_date": "2027-02-07",
+      "start_time": null,
+      "end_time": null,
+      "all_day": true,
+      "cost": "free",
+      "venue": "Centro Experimental del Color",
+      "address": "Bv. Gálvez 1100, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-02",
+      "title": "LOS HIJOS, Tucumán veinte años después (1996 – 2001) | Muestra",
+      "start_date": "2026-11-28",
+      "end_date": "2027-03-05",
+      "start_time": "08:00",
+      "end_time": "20:00",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Fotogalería Municipal",
+      "address": "1era junta 2451, Santa Fe Ciudad, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-03",
+      "title": "Río abajo | Muestra",
+      "start_date": "2026-12-06",
+      "end_date": "2027-02-19",
+      "start_time": "09:00",
+      "end_time": "12:00",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Casa Museo César López Claro",
+      "address": "Piedras 7352, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-04",
+      "title": "Actividades en Puerto Plaza",
+      "start_date": "2026-12-08",
+      "end_date": "2026-12-21",
+      "start_time": "18:00",
+      "end_time": "20:00",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Puerto Plaza",
+      "address": "Marcial Candioti y Av. Alem, SANTA FE, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-05",
+      "title": "Diseña Santa Fe",
+      "start_date": "2026-12-12",
+      "end_date": "2026-12-21",
+      "start_time": "18:00",
+      "end_time": "23:00",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Estación Belgrano",
+      "address": "Bv. Gálvez 1100, Santa Fe, SANTA FE, 3000"
+    },
+    {
+      "page": "sf-06",
+      "title": "Activaciones en Diseña Santa Fe | Compartimos el territorio",
+      "start_date": "2026-12-16",
+      "end_date": null,
+      "start_time": "18:00",
+      "end_time": "18:45",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Estación Belgrano",
+      "address": "Bv. Gálvez 1100, Santa Fe, SANTA FE, 3000"
+    },
+    {
+      "page": "sf-07",
+      "title": "Temporada navideña | Muestra",
+      "start_date": "2026-12-17",
+      "end_date": "2027-01-08",
+      "start_time": "08:00",
+      "end_time": "18:00",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Municipalidad de Santa Fe",
+      "address": "Salta 2146, Santa Fe, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-08",
+      "title": "Detectives de lo invisible",
+      "start_date": "2026-12-17",
+      "end_date": null,
+      "start_time": "18:00",
+      "end_time": "19:00",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Centro Experimental del Color",
+      "address": "Bv. Gálvez 1100, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-09",
+      "title": "Feria del Sol y la Luna | Edición Navideña",
+      "start_date": "2026-12-18",
+      "end_date": "2026-12-23",
+      "start_time": "17:00",
+      "end_time": "23:00",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Plaza Pueyrredón",
+      "address": "balcarce 1632, Santa Fe, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-10",
+      "title": "Talleres culturales barriales",
+      "start_date": "2026-12-18",
+      "end_date": null,
+      "start_time": "18:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "free",
+      "venue": "Mercado Progreso",
+      "address": "Balcarce 1625, Santa Fe, SANTA FE, 3000"
+    },
+    {
+      "page": "sf-11",
+      "title": "Habitar patagonia(s) | Inauguración",
+      "start_date": "2026-12-18",
+      "end_date": null,
+      "start_time": "20:00",
+      "end_time": "22:00",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Museo Municipal de Artes Visuales \"Sor Josefa Díaz y Clucellas\" | MMAV",
+      "address": "San Martín 2068, Santa Fe Ciudad, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-12",
+      "title": "Bulldog",
+      "start_date": "2026-12-18",
+      "end_date": null,
+      "start_time": "21:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "paid",
+      "venue": "Tribus Club de Arte",
+      "address": "Republica de Siria 3500, Santa Fe, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-13",
+      "title": "Feria de artesanos y emprendedores Murat",
+      "start_date": "2026-12-19",
+      "end_date": "2026-12-20",
+      "start_time": "16:00",
+      "end_time": "23:30",
+      "all_day": false,
+      "cost": "free",
+      "venue": null,
+      "address": null
+    },
+    {
+      "page": "sf-14",
+      "title": "El archivo es un hechizo: un taller de desmontaje y creación | Taller",
+      "start_date": "2026-12-19",
+      "end_date": null,
+      "start_time": "18:30",
+      "end_time": "20:30",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Museo Municipal de Artes Visuales \"Sor Josefa Díaz y Clucellas\" | MMAV",
+      "address": "San Martín 2068, Santa Fe Ciudad, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-15",
+      "title": "Entre canciones – Lucía y May",
+      "start_date": "2026-12-19",
+      "end_date": null,
+      "start_time": "19:30",
+      "end_time": null,
+      "all_day": false,
+      "cost": "paid",
+      "venue": "Espacio LOA",
+      "address": "25 de Mayo 1867, Santa Fe, SANTA FE, 3000"
+    },
+    {
+      "page": "sf-16",
+      "title": "Coro Municipal | Concierto de Navidad",
+      "start_date": "2026-12-19",
+      "end_date": null,
+      "start_time": "20:15",
+      "end_time": null,
+      "all_day": false,
+      "cost": "free",
+      "venue": "Iglesia de Jesús Sacramentado",
+      "address": "Ricardo Aldao 1543, Santa Fe, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-17",
+      "title": "Gran feria Santa Fe | Edición pre-navideña",
+      "start_date": "2026-12-20",
+      "end_date": null,
+      "start_time": "16:00",
+      "end_time": "21:00",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Salones del Galeón",
+      "address": "Aristóbulo del Valle 5260, SANTA FE, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-18",
+      "title": "Aristóbulo de Fiesta – Noche de compras",
+      "start_date": "2026-12-20",
+      "end_date": null,
+      "start_time": "18:00",
+      "end_time": "22:00",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Av. Aristóbulo del Valle 6726",
+      "address": "Av. Aristóbulo del Valle 6726, Santa Fe, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-19",
+      "title": "Uriel Lozano",
+      "start_date": "2026-12-26",
+      "end_date": null,
+      "start_time": "21:00",
+      "end_time": null,
+      "all_day": false,
+      "cost": "paid",
+      "venue": "Lemon Arena",
+      "address": "Ruta Nacional 168 Km 14, SANTA FE, Santa Fe, 3000"
+    },
+    {
+      "page": "sf-20",
+      "title": "Detectives de lo invisible",
+      "start_date": "2027-01-07",
+      "end_date": null,
+      "start_time": "18:00",
+      "end_time": "19:00",
+      "all_day": false,
+      "cost": "free",
+      "venue": "Centro Experimental del Color",
+      "address": "Bv. Gálvez 1100, Santa Fe, 3000"
+    }
   ]
 }

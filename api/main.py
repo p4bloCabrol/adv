@@ -1,0 +1,370 @@
+"""The API between the web app and the agent (stage 4, D-24).
+
+Run locally: `uv run uvicorn api.main:app --reload`. Docs at /docs and /redoc, always on
+(D-12): the web app and the README link to them.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import sqlite3
+import tomllib
+import uuid
+from collections.abc import Callable, Iterable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Annotated
+
+import httpx
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request
+from fastapi.sse import EventSourceResponse
+
+from agent.core import default_model, stream_recommendation
+from agent.schemas import Kind, Plan, Recommendation
+from api.limits import Limits
+from api.models import (
+    DEVICE_ID_PATTERN,
+    SESSION_ID_PATTERN,
+    AnswerEvent,
+    ChatEvent,
+    ChatRequest,
+    ErrorEvent,
+    ErrorMessage,
+    HistoryEntry,
+    LoggedResult,
+    Outing,
+    OutingRequest,
+    OutingStep,
+    ProgressEvent,
+    ResultRequest,
+)
+from ingestion import store
+from ingestion.config import REPO_ROOT, load_env
+from ingestion.dates import LOCAL_TZ
+
+log = logging.getLogger("api")
+load_env()
+
+HISTORY_TURNS = 6  # earlier turns the agent sees: enough for a question and its answer
+PROGRESS_LABELS = {"search_events": "Buscando eventos", "search_places": "Buscando lugares"}
+AGENT_FAILED = "No pude armar la respuesta. Probá de nuevo en un rato."
+NOT_FOUND_SESSION = "No encontré esa conversación."
+NOT_FOUND_PLAN = "No hay un plan con ese número en esta conversación."
+NOT_FOUND_OUTING = "No encontré esa salida."
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Read the limits once: a bad setting stops the API here, not on the first chat (D-25)."""
+    app.state.limits = Limits.from_env()
+    yield
+
+
+app = FastAPI(
+    lifespan=lifespan,
+    title="¿A dónde vamos? API",
+    version=tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
+        "version"
+    ],
+    description=(
+        "Outing plans in Paraná and Santa Fe, ranked by the risk of the outing going badly. "
+        "Every request carries an `X-Device-Id` header: a random ID the web app keeps on the "
+        "device. It groups a person's chats, outings and daily limit; it is not authentication."
+    ),
+)
+
+
+# --- Dependencies (tests replace them with fakes) ---
+
+
+def get_connection(request: Request) -> sqlite3.Connection:
+    """One connection for the app, shared across threads (the agent's tools run in a pool)."""
+    if getattr(request.app.state, "connection", None) is None:
+        request.app.state.connection = store.connect(across_threads=True)
+    return request.app.state.connection
+
+
+def get_model():
+    return default_model()
+
+
+def get_classifier() -> Callable[[str], bool] | None:
+    """None: the topic gate asks the agent's own model (D-18)."""
+    return None
+
+
+def get_places_client() -> httpx.Client | None:
+    """None: Places gets a fresh client per call."""
+    return None
+
+
+def get_now() -> dt.datetime:
+    return dt.datetime.now(LOCAL_TZ)
+
+
+def get_limits(request: Request) -> Limits:
+    if getattr(request.app.state, "limits", None) is None:
+        request.app.state.limits = Limits.from_env()
+    return request.app.state.limits
+
+
+DeviceId = Annotated[
+    str,
+    Header(
+        alias="X-Device-Id",
+        pattern=DEVICE_ID_PATTERN,
+        description="A random ID the web app keeps on the device (8 to 64 letters, digits, -).",
+    ),
+]
+Connection = Annotated[sqlite3.Connection, Depends(get_connection)]
+Now = Annotated[dt.datetime, Depends(get_now)]
+
+
+# --- POST /chat ---
+
+
+@dataclass(frozen=True)
+class ChatContext:
+    session_id: str
+    history: list[dict]
+    who: tuple[str, str]
+    day: str
+
+
+def admit_chat(
+    body: ChatRequest,
+    request: Request,
+    device_id: DeviceId,
+    connection: Connection,
+    now: Now,
+    limits: Annotated[Limits, Depends(get_limits)],
+) -> ChatContext:
+    """Checks that must answer with a plain error before the stream starts."""
+    if body.session_id is not None and store.session_device(connection, body.session_id) != (
+        device_id
+    ):
+        raise HTTPException(404, NOT_FOUND_SESSION)
+    who = limits.who(device_id, request.client.host if request.client else "unknown")
+    day = now.date().isoformat()
+    if reason := limits.admit(connection, who, day):
+        raise HTTPException(429, reason)
+    session_id = body.session_id or str(uuid.uuid4())
+    if body.session_id is None:
+        store.create_session(connection, session_id, device_id, now.isoformat())
+    history = store.session_messages(connection, session_id)[-HISTORY_TURNS:]
+    return ChatContext(session_id, history, who, day)
+
+
+@app.post(
+    "/chat",
+    response_class=EventSourceResponse,
+    tags=["chat"],
+    summary="Ask for outing plans",
+    description=(
+        "Streams Server-Sent Events. Each `data:` line is one JSON object with a `type`:\n\n"
+        "- `progress` (`ProgressEvent`): the agent called a tool; show `label` meanwhile.\n"
+        "- `answer` (`AnswerEvent`): the last event; holds the `Recommendation` (plans, a "
+        "question, or out of scope) and the `session_id` to send with the next message.\n"
+        "- `error` (`ErrorEvent`): the last event when the agent could not answer.\n\n"
+        "Limits per person and day (D-25): a few messages and one answer with plans; past "
+        "them the request gets 429 before any event is sent."
+    ),
+    responses={
+        404: {"model": ErrorMessage, "description": "The session_id is not this device's."},
+        429: {"model": ErrorMessage, "description": "Today's limit is used up (D-25)."},
+    },
+)
+def chat(
+    body: ChatRequest,
+    context: Annotated[ChatContext, Depends(admit_chat)],
+    connection: Connection,
+    now: Now,
+    limits: Annotated[Limits, Depends(get_limits)],
+    model: Annotated[object, Depends(get_model)],
+    classify: Annotated[Callable[[str], bool] | None, Depends(get_classifier)],
+    places_client: Annotated[httpx.Client | None, Depends(get_places_client)],
+) -> Iterable[ChatEvent]:
+    answer: Recommendation | None = None
+    plans_delivered = False
+    try:
+        store.add_message(connection, context.session_id, "user", body.message, now.isoformat())
+        for kind, value in stream_recommendation(
+            body.message,
+            model=model,
+            connection=connection,
+            now=now,
+            history=context.history,
+            classify=classify,
+            places_client=places_client,
+        ):
+            if kind == "progress":
+                yield ProgressEvent(tool=value, label=PROGRESS_LABELS.get(value, "Pensando"))
+            else:
+                answer = value
+        store.add_message(
+            connection,
+            context.session_id,
+            "assistant",
+            for_storage(answer).model_dump_json(),
+            now.isoformat(),
+        )
+        plans_delivered = answer.kind == Kind.PLANS and bool(answer.plans)
+        yield AnswerEvent(session_id=context.session_id, recommendation=answer)
+    except Exception:  # the user gets a fixed message; the log keeps the cause
+        log.exception("the agent failed on session %s", context.session_id)
+        plans_delivered = False
+        yield ErrorEvent(message=AGENT_FAILED)
+    finally:
+        # Also runs when the client leaves mid-stream (GeneratorExit isn't an Exception):
+        # only an answer with plans uses today's plans slot.
+        if not plans_delivered:
+            limits.release_plans(connection, context.who, context.day)
+
+
+def for_storage(answer: Recommendation) -> Recommendation:
+    """The answer as it may be kept (D-06, D-24). Google content is never stored, and the
+    model's own words about a Google place aren't either: they repeat ratings and reviews
+    that change over time, so they'd turn stale. A plan with a Places step keeps only its
+    steps' place_id, time and cost, its risk, and a generic title; an answer with any Places
+    step loses its intro. Plans made only of our own agenda events are kept whole."""
+    plans = [_plan_for_storage(plan, answer.profile.day) for plan in answer.plans]
+    uses_places = any(step.place_id for plan in answer.plans for step in plan.steps)
+    return answer.model_copy(update={"plans": plans, "intro": "" if uses_places else answer.intro})
+
+
+def _plan_for_storage(plan: Plan, day: str | None) -> Plan:
+    if not any(step.place_id for step in plan.steps):
+        return plan
+    steps = [
+        step.model_copy(
+            update={"name": "", "detail": "", "venue": None, "address": None, "city": None}
+        )
+        if step.place_id
+        else step
+        for step in plan.steps
+    ]
+    return plan.model_copy(
+        update={
+            "title": generic_title(day),
+            "explanation": "",
+            "signals_for": [],
+            "signals_against": [],
+            "steps": steps,
+        }
+    )
+
+
+def generic_title(day: str | None) -> str:
+    """'Salida del 19/12' for a plan whose own title may name a Google place."""
+    if not day:
+        return "Salida elegida"
+    try:
+        date = dt.date.fromisoformat(day)
+    except ValueError:
+        return "Salida elegida"
+    return f"Salida del {date.day}/{date.month}"
+
+
+# --- Outings ---
+
+
+@app.post(
+    "/outings",
+    status_code=201,
+    tags=["outings"],
+    summary='Choose a plan ("Vamos con este plan")',
+    description=(
+        "Saves one plan of the latest answer in a chat as an outing, so how it went can be "
+        "logged later. The plan comes from the stored answer, never from the request. From "
+        "Google only `place_id` is stored (D-06)."
+    ),
+    responses={404: {"model": ErrorMessage, "description": "No such chat or plan."}},
+)
+def choose_plan(
+    body: OutingRequest, device_id: DeviceId, connection: Connection, now: Now
+) -> Outing:
+    if store.session_device(connection, body.session_id) != device_id:
+        raise HTTPException(404, NOT_FOUND_SESSION)
+    answers = [
+        Recommendation.model_validate_json(m["content"])
+        for m in store.session_messages(connection, body.session_id)
+        if m["role"] == "assistant"
+    ]
+    plans = answers[-1].plans if answers else []
+    if body.plan_index >= len(plans):
+        raise HTTPException(404, NOT_FOUND_PLAN)
+    plan = plans[body.plan_index]
+    steps = [
+        OutingStep(
+            time=step.time,
+            cost=step.cost,
+            event_id=step.event_id,
+            event_title=_event_title(connection, step.event_id),
+            place_id=step.place_id,
+        )
+        for step in plan.steps
+    ]
+    outing = Outing(
+        id=str(uuid.uuid4()), day=answers[-1].profile.day, title=plan.title, steps=steps
+    )
+    store.save_outing(
+        connection,
+        outing.id,
+        device_id,
+        body.session_id,
+        outing.day,
+        outing.title,
+        [step.model_dump(mode="json") for step in steps],
+        now.isoformat(),
+    )
+    return outing
+
+
+def _event_title(connection: sqlite3.Connection, event_id: str | None) -> str | None:
+    """The title from our own agenda data, never the model's wording."""
+    event = store.find_event(connection, event_id) if event_id else None
+    return event["title"] if event else None
+
+
+@app.post(
+    "/outings/{outing_id}/result",
+    tags=["outings"],
+    summary='Log how an outing went ("¿Cómo les fue?")',
+    description="Logging again replaces the earlier result (D-10).",
+    responses={404: {"model": ErrorMessage, "description": "No such outing on this device."}},
+)
+def log_result(
+    outing_id: Annotated[str, Path(pattern=SESSION_ID_PATTERN, description="The outing's ID.")],
+    body: ResultRequest,
+    device_id: DeviceId,
+    connection: Connection,
+    now: Now,
+) -> LoggedResult:
+    if store.outing_device(connection, outing_id) != device_id:
+        raise HTTPException(404, NOT_FOUND_OUTING)
+    reasons = list(dict.fromkeys(body.reasons))  # each reason once
+    store.save_result(
+        connection,
+        outing_id,
+        body.result.value,
+        [r.value for r in reasons],
+        body.spend_per_person_ars,
+        now.isoformat(),
+    )
+    return LoggedResult(
+        result=body.result,
+        reasons=reasons,
+        spend_per_person_ars=body.spend_per_person_ars,
+        logged_at=now,
+    )
+
+
+@app.get(
+    "/history",
+    tags=["outings"],
+    summary="Past outings",
+    description="This device's outings, newest first, each with its result once logged.",
+)
+def history(device_id: DeviceId, connection: Connection) -> list[HistoryEntry]:
+    return [HistoryEntry(**entry) for entry in store.device_history(connection, device_id)]

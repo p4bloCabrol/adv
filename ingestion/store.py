@@ -7,6 +7,7 @@ ISO dates as text, booleans as 0/1.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import os
 import re
@@ -43,6 +44,56 @@ CREATE TABLE IF NOT EXISTS events (
     last_seen    TEXT NOT NULL
 )
 """
+
+# The API's tables (D-24, D-25). Plain SQL that also runs on Postgres (D-19).
+API_SCHEMA = [
+    """
+CREATE TABLE IF NOT EXISTS sessions (
+    id          TEXT PRIMARY KEY,
+    device_id   TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+)
+""",
+    """
+CREATE TABLE IF NOT EXISTS messages (
+    session_id  TEXT NOT NULL,
+    turn        INTEGER NOT NULL,
+    role        TEXT NOT NULL,
+    content     TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (session_id, turn)
+)
+""",
+    """
+CREATE TABLE IF NOT EXISTS usage (
+    who       TEXT NOT NULL,
+    day       TEXT NOT NULL,
+    messages  INTEGER NOT NULL,
+    plans     INTEGER NOT NULL,
+    PRIMARY KEY (who, day)
+)
+""",
+    """
+CREATE TABLE IF NOT EXISTS outings (
+    id          TEXT PRIMARY KEY,
+    device_id   TEXT NOT NULL,
+    session_id  TEXT NOT NULL,
+    day         TEXT,
+    title       TEXT NOT NULL,
+    steps       TEXT NOT NULL,
+    chosen_at   TEXT NOT NULL
+)
+""",
+    """
+CREATE TABLE IF NOT EXISTS outing_results (
+    outing_id             TEXT PRIMARY KEY,
+    result                TEXT NOT NULL,
+    reasons               TEXT NOT NULL,
+    spend_per_person_ars  INTEGER,
+    logged_at             TEXT NOT NULL
+)
+""",
+]
 
 UPSERT = """
 INSERT INTO events (
@@ -98,6 +149,8 @@ def connect(path: str | None = None, *, across_threads: bool = False) -> sqlite3
     connection = sqlite3.connect(path, check_same_thread=not across_threads)
     connection.row_factory = sqlite3.Row
     connection.execute(SCHEMA)
+    for table in API_SCHEMA:
+        connection.execute(table)
     if moved := migrate_dedupe_keys(connection):
         log.info("%s rows saved with the old dedupe key were migrated", moved)
     return connection
@@ -222,3 +275,186 @@ def find_events(
             event["kid_friendly"] = bool(event["kid_friendly"])
         events.append(event)
     return events
+
+
+# --- The API: sessions, messages, daily usage and outings (D-24, D-25) ---
+
+
+def create_session(
+    connection: sqlite3.Connection, session_id: str, device_id: str, now: str
+) -> None:
+    with connection:
+        connection.execute(
+            "INSERT INTO sessions (id, device_id, created_at) VALUES (:id, :device_id, :now)",
+            {"id": session_id, "device_id": device_id, "now": now},
+        )
+
+
+def session_device(connection: sqlite3.Connection, session_id: str) -> str | None:
+    """The device that opened the session, or None if there is no such session."""
+    row = connection.execute(
+        "SELECT device_id FROM sessions WHERE id = :id", {"id": session_id}
+    ).fetchone()
+    return row["device_id"] if row else None
+
+
+def add_message(
+    connection: sqlite3.Connection, session_id: str, role: str, content: str, now: str
+) -> None:
+    """Append one turn: role is 'user' (the request) or 'assistant' (a Recommendation as JSON)."""
+    with connection:  # one statement: two messages sent together can't get the same turn
+        connection.execute(
+            """
+            INSERT INTO messages (session_id, turn, role, content, created_at)
+            SELECT :id, COALESCE(MAX(turn), 0) + 1, :role, :content, :now
+            FROM messages WHERE session_id = :id
+            """,
+            {"id": session_id, "role": role, "content": content, "now": now},
+        )
+
+
+def session_messages(connection: sqlite3.Connection, session_id: str) -> list[dict]:
+    """Every turn of a session, oldest first, as {role, content}."""
+    rows = connection.execute(
+        "SELECT role, content FROM messages WHERE session_id = :id ORDER BY turn",
+        {"id": session_id},
+    )
+    return [{"role": row["role"], "content": row["content"]} for row in rows]
+
+
+def usage_today(connection: sqlite3.Connection, who: str, day: str) -> tuple[int, int]:
+    """(messages, plans) counted today for one device or IP hash."""
+    row = connection.execute(
+        "SELECT messages, plans FROM usage WHERE who = :who AND day = :day",
+        {"who": who, "day": day},
+    ).fetchone()
+    return (row["messages"], row["plans"]) if row else (0, 0)
+
+
+def count_usage(
+    connection: sqlite3.Connection, who: str, day: str, messages: int, plans: int
+) -> tuple[int, int]:
+    """Add to today's counters for one device or IP hash; returns the new (messages, plans).
+
+    Adding and reading are one statement (RETURNING works on SQLite and Postgres), so two
+    requests at the same time each see their own count.
+    """
+    with connection:
+        row = connection.execute(
+            """
+            INSERT INTO usage (who, day, messages, plans) VALUES (:who, :day, :messages, :plans)
+            ON CONFLICT (who, day) DO UPDATE SET
+                messages = usage.messages + excluded.messages,
+                plans = usage.plans + excluded.plans
+            RETURNING messages, plans
+            """,
+            {"who": who, "day": day, "messages": messages, "plans": plans},
+        ).fetchone()
+    return row["messages"], row["plans"]
+
+
+def find_event(connection: sqlite3.Connection, event_id: str) -> dict | None:
+    """One stored event by its event_id (the dedupe key), or None."""
+    row = connection.execute(
+        "SELECT dedupe_key AS event_id, city, title, venue, address FROM events "
+        "WHERE dedupe_key = :id",
+        {"id": event_id},
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def save_outing(
+    connection: sqlite3.Connection,
+    outing_id: str,
+    device_id: str,
+    session_id: str,
+    day: str | None,
+    title: str,
+    steps: list[dict],
+    now: str,
+) -> None:
+    """The plan a group chose. Steps keep IDs, times and costs: from Google only place_id."""
+    with connection:
+        connection.execute(
+            "INSERT INTO outings (id, device_id, session_id, day, title, steps, chosen_at) "
+            "VALUES (:id, :device_id, :session_id, :day, :title, :steps, :now)",
+            {
+                "id": outing_id,
+                "device_id": device_id,
+                "session_id": session_id,
+                "day": day,
+                "title": title,
+                "steps": json.dumps(steps, ensure_ascii=False),
+                "now": now,
+            },
+        )
+
+
+def outing_device(connection: sqlite3.Connection, outing_id: str) -> str | None:
+    row = connection.execute(
+        "SELECT device_id FROM outings WHERE id = :id", {"id": outing_id}
+    ).fetchone()
+    return row["device_id"] if row else None
+
+
+def save_result(
+    connection: sqlite3.Connection,
+    outing_id: str,
+    result: str,
+    reasons: list[str],
+    spend_per_person_ars: int | None,
+    now: str,
+) -> None:
+    """How the outing went (D-10). Logging again replaces the earlier result."""
+    with connection:
+        connection.execute(
+            """
+            INSERT INTO outing_results (outing_id, result, reasons, spend_per_person_ars, logged_at)
+            VALUES (:id, :result, :reasons, :spend, :now)
+            ON CONFLICT (outing_id) DO UPDATE SET
+                result = excluded.result,
+                reasons = excluded.reasons,
+                spend_per_person_ars = excluded.spend_per_person_ars,
+                logged_at = excluded.logged_at
+            """,
+            {
+                "id": outing_id,
+                "result": result,
+                "reasons": json.dumps(reasons),
+                "spend": spend_per_person_ars,
+                "now": now,
+            },
+        )
+
+
+def device_history(connection: sqlite3.Connection, device_id: str) -> list[dict]:
+    """A device's outings, newest first, each with its result if one was logged."""
+    rows = connection.execute(
+        """
+        SELECT o.id, o.day, o.title, o.steps, o.chosen_at,
+               r.result, r.reasons, r.spend_per_person_ars, r.logged_at
+        FROM outings o LEFT JOIN outing_results r ON r.outing_id = o.id
+        WHERE o.device_id = :device_id
+        ORDER BY o.chosen_at DESC
+        """,
+        {"device_id": device_id},
+    )
+    history = []
+    for row in rows:
+        entry = {
+            "id": row["id"],
+            "day": row["day"],
+            "title": row["title"],
+            "steps": json.loads(row["steps"]),
+            "chosen_at": row["chosen_at"],
+            "result": None,
+        }
+        if row["result"] is not None:
+            entry["result"] = {
+                "result": row["result"],
+                "reasons": json.loads(row["reasons"]),
+                "spend_per_person_ars": row["spend_per_person_ars"],
+                "logged_at": row["logged_at"],
+            }
+        history.append(entry)
+    return history

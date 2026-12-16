@@ -278,7 +278,7 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
   1. **Topic gate:** a `before_agent` middleware asks Haiku to classify the request (an outing in Paraná or Santa Fe, or not). Off-topic requests get a fixed reply and end there, with no agent run and no tool calls.
   2. **Schema-bound answer:** the agent can only return a `Recommendation` (plans, a question, or out of scope). The only free text is a short intro with a maximum length (D-03).
   3. **Per-request caps:** `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`, a maximum length for the user message, and a bounded `max_tokens`.
-  4. **API limits (stage 4):** requests per session and IP, plus a monthly spend limit set in the Anthropic console.
+  4. **API limits (stage 4):** requests per device and IP per day (D-25), plus a monthly spend limit set in the Anthropic console.
   5. **Crawled text is data:** event text reaches the model marked as event content, and tools return schema fields only, never loose text.
   - If Anthropic's safety filter refuses a request (`stop_reason: "refusal"`; Haiku has no automatic fallback), the user gets the same fixed reply.
 - **Discarded:** relying on the system prompt alone (easy to get around); an external moderation service (another dependency for a problem the topic gate covers).
@@ -340,6 +340,29 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
   - Crossing the tunnel is decided in code from the steps' cities (`crosses_tunnel`, either way). It adds a signal against, and plans in the group's own city are ranked before plan-B plans, then by risk.
 - **Discarded:** looking up event venues on Google Places (a second source can disagree with the agenda, costs a call per event, and the agenda already has the address); asking for the city on every request (one more question on almost every request, when most users are in Paraná).
 - **Revisit if:** users from Santa Fe become the majority, or a source stops publishing addresses.
+
+### D-24 · The API: FastAPI with its built-in SSE, sessions in our own tables
+- **Context:** stage 4 needs an HTTP API between the web app and the agent: a chat that streams progress, sessions so the agent remembers what it asked, and outings to log how they went (D-10). Checked on 2026-12-16: FastAPI has had built-in Server-Sent Events (`fastapi.sse`) since 0.135 (latest 0.168), with events typed as Pydantic models. LangGraph's checkpointer keeps conversations in its own tables and needs one package per database.
+- **Decision:**
+  - `fastapi` (≥ 0.135, for `fastapi.sse.EventSourceResponse`) and `uvicorn` to run it.
+  - `POST /chat` streams typed SSE events: `progress` (each tool the agent calls), then `answer` (with `session_id` and the `Recommendation`) or `error`.
+  - The conversation lives in our own `sessions` and `messages` tables, in `store.py`, with portable SQL (D-19). Each turn passes the earlier turns to the agent.
+  - `POST /outings` saves the chosen plan ("Vamos con este plan"): title, day, and each step's `event_id` or `place_id`, time and cost. Nothing from Google but `place_id` (D-06). `POST /outings/{id}/result` logs the result (great, ok, bad), the reasons from the design and the actual spend per person; `GET /history` lists outings with their results.
+  - A plan with a Google Places step is stored without the model's words about it (title, explanation, signals): only its steps' IDs, times and costs, its risk and a generic title ("Salida del 19/12"). Those words repeat ratings and reviews, and opinions change, so they'd turn stale; the place is looked up again when needed. Plans made only of our agenda events are stored whole.
+  - There are no accounts (out of scope): the web app sends a random device ID in a header, enough to group a person's outings and limits. It is not authentication.
+- **Discarded:** `sse-starlette` (FastAPI has SSE built in now); LangGraph's checkpointer (its own tables outside `store.py`, against D-19, and another package for Postgres); keeping conversations in memory (lost on every restart).
+- **Revisit if:** the web app needs accounts, or a conversation outgrows what fits in one request.
+
+### D-25 · Per-person daily limit (D-18 layer 4)
+- **Context:** the published demo calls a paid model and Google Places for anyone with the link. Pablo won't run it as a service: one search per person per day is enough to show it.
+- **Decision:**
+  - Per day, at most 10 messages and 1 answer with plans. Once the plans answer is given, the rest of the day gets `429` with a fixed Spanish message. Questions and out-of-scope answers count only toward the 10.
+  - A person is counted by device ID and by IP, separately: either one reaching the limit blocks. The IP is stored only as a salted hash (`ADV_IP_SALT`). Trusting `X-Forwarded-For` waits for the deploy (stage 8), behind a known proxy.
+  - `ADV_DAILY_MESSAGES` (10) and `ADV_DAILY_PLANS` (1) are settings; `0` means no limit, for local work.
+  - The counters live in a `usage` table in `store.py`, so they move to Supabase with the rest (D-19).
+  - The monthly spend cap is set in the Anthropic console (D-18).
+- **Discarded:** `slowapi` (few releases in two years, and it keeps counters outside our database); a limit per IP only (a whole office or school shares one IP).
+- **Revisit if:** people need more than one search a day, or the counts show abuse.
 
 ### Pending decisions
 - ~~Which model to use for the agent and which for extraction.~~ Decided in D-17.

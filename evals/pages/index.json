@@ -58,5 +58,125 @@
     "page": "pr-11",
     "city": "parana",
     "url": "https://www.parana.gob.ar/landingsagenda/muestra-anual-de-danzas-instituto-pirouette-1"
+  },
+  {
+    "page": "sf-01",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/andar-la-calle-una-sombra-de-hierba-muestra/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-02",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/los-hijos-tucuman-veinte-anos-despues-1996-2001-muestra/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-03",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/rio-abajo-muestra/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-04",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/actividades-en-puerto-plaza/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-05",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/disena-santa-fe/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-06",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/activaciones-en-disena-santa-fe-compartimos-el-territorio/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-07",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/museo-de-la-ciudad-temporada-navidena/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-08",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/detectives-de-lo-invisible/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-09",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/feria-del-sol-y-la-luna-edicion-navidena/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-10",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/talleres-culturales-barriales/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-11",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/habitar-patagonias-inauguracion/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-12",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/bulldog/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-13",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/feria-de-artesanos-y-emprendedores-murat-2/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-14",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/el-archivo-es-un-hechizo-un-taller-de-desmontaje-y-creacion-taller/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-15",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/entre-canciones-lucia-y-may/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-16",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/coro-municipal-concierto-de-navidad/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-17",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/gran-feria-santa-fe-edicion-pre-navidena-2/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-18",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/aristobulo-de-fiesta-noche-de-compras/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-19",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/uriel-lozano/",
+    "captured": "2026-12-16"
+  },
+  {
+    "page": "sf-20",
+    "city": "santa_fe",
+    "url": "https://agenda.santafeciudad.gov.ar/evento/detectives-de-lo-invisible-2/",
+    "captured": "2026-12-16"
   }
 ]

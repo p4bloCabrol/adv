@@ -1,0 +1,19 @@
+{
+  "events_expected": 51,
+  "events_missed": 0,
+  "events_invented": 0,
+  "date_time": 1.0,
+  "cost": 1.0,
+  "where": 1.0,
+  "events_with_place": 31,
+  "duplicate_pairs_unmerged": 0,
+  "distinct_events_wrongly_merged": 0,
+  "events_emitted_twice": 0,
+  "pages_failed": [],
+  "events_rejected_by_safety": 0,
+  "model": "claude-haiku-5-5",
+  "input_tokens": 101801,
+  "output_tokens": 19610,
+  "cost_usd": 0.019985,
+  "seconds": 87.4
+}

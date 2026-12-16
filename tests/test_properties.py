@@ -213,3 +213,38 @@ def test_kept_plans_only_cite_returned_ids_and_respect_counts(
             assert (step.venue, step.address, step.city) == (where.venue, where.address, where.city)
             cities.add(step.city)
         assert plan.crosses_tunnel == (cities != {kept.profile.origin_city})
+
+
+# --- The extraction eval's place matching (D-23) ---
+
+venue_words = st.lists(
+    st.sampled_from(["teatro", "centro", "cultural", "museo", "sala", "3", "de"]),
+    min_size=1,
+    max_size=6,
+)
+
+
+@given(venue_words, st.text(alphabet="ÁÉÍáéí .,|", max_size=5), st.text(max_size=20))
+def test_a_venue_matches_itself_in_any_case_or_accents_and_inside_a_longer_name(
+    words: list, noise: str, prefix: str
+) -> None:
+    from evals.extraction import same_place
+
+    venue = " ".join(words)
+    want = {"venue": venue, "address": "Racedo 250"}
+    got = {"venue": f"{prefix} {venue.upper()} {noise}", "address": "RACEDO 250, Paraná"}
+    assert same_place(want, got)
+
+
+@given(st.text(max_size=30), st.text(max_size=30))
+def test_addresses_match_on_the_street_whatever_follows_the_first_comma(
+    after_a: str, after_b: str
+) -> None:
+    from evals.extraction import same_place
+
+    venue = {"venue": None}
+    assert same_place(
+        {**venue, "address": f"Racedo 250, {after_a}"},
+        {**venue, "address": f"Racedo 250, {after_b}"},
+    )
+    assert not same_place({**venue, "address": "Racedo 250"}, {**venue, "address": "Racedo 2500"})

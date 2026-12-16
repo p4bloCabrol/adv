@@ -351,8 +351,9 @@ Two evals run with one command each and leave a dated report in `evals/reports/`
 
 | What is measured | Data | How it's checked | Initial target |
 |---|---|---|---|
-| Extraction: correct date and time | 30 hand-labeled events | Exact match with expected | 90% or more |
-| Extraction: cost correctly classified (free, pay-what-you-want, paid) | The same 30 | Exact match | 85% or more |
+| Extraction: correct date and time | 51 hand-labeled events (30 at first; Santa Fe event pages added with D-23) | Exact match with expected | 90% or more |
+| Extraction: cost correctly classified (free, pay-what-you-want, paid) | The same 51 | Exact match | 85% or more |
+| Extraction: venue and address (D-23) | Events labeled with their place, including events with none | Venue name contained either way; street and number exactly the same | 90% or more |
 | Extraction: duplicates across sources | Hand-marked pairs | How many remain unmerged | None |
 | Agent: valid answer | 10 to 15 requests | Validates against the `Recommendation` schema | 100% |
 | Agent: respects constraints | The same requests | Budget, city and date of the request; no expired events | 100% |

@@ -349,8 +349,9 @@ Dos evaluaciones que se corren con un comando y dejan un reporte con fecha en `e
 
 | Qué se mide | Datos | Cómo se verifica | Meta inicial |
 |---|---|---|---|
-| Extracción: fecha y hora correctas | 30 eventos cargados a mano | Comparación exacta con lo esperado | 90 % o más |
-| Extracción: costo bien clasificado (gratis, a la gorra, pago) | Los mismos 30 | Comparación exacta | 85 % o más |
+| Extracción: fecha y hora correctas | 51 eventos cargados a mano (30 al principio; páginas de eventos de Santa Fe sumadas con D-23) | Comparación exacta con lo esperado | 90 % o más |
+| Extracción: costo bien clasificado (gratis, a la gorra, pago) | Los mismos 51 | Comparación exacta | 85 % o más |
+| Extracción: lugar y dirección (D-23) | Eventos etiquetados con su lugar, incluidos los que no tienen | Nombre del lugar contenido en un sentido u otro; calle y número exactamente iguales | 90 % o más |
 | Extracción: duplicados entre fuentes | Pares marcados a mano | Cuántos quedan sin unir | Ninguno |
 | Agente: respuesta válida | 10 a 15 pedidos | Valida contra el esquema `Recommendation` | 100 % |
 | Agente: respeta las restricciones | Los mismos pedidos | Presupuesto, ciudad y fecha del pedido; ningún evento vencido | 100 % |

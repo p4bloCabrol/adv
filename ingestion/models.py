@@ -36,7 +36,12 @@ class Weekday(StrEnum):
 class Event(BaseModel):
     """One event as published by a municipal agenda."""
 
-    title: str = Field(description="Event title exactly as published, without the venue.")
+    title: str = Field(
+        description=(
+            "Event title exactly as published, without the venue. Keep any part after '|' "
+            "(e.g. 'Río abajo | Muestra'): the same title must come out the same on every page."
+        )
+    )
     start_date: dt.date = Field(
         description=(
             "First day of the event. If the page gives no year, use the year from the "
@@ -64,7 +69,12 @@ class Event(BaseModel):
     all_day: bool = Field(
         default=False, description="True if the page says the event lasts all day ('Todo el día')."
     )
-    venue: str = Field(description="Venue name, e.g. 'Teatro 3 de Febrero'.")
+    venue: str = Field(
+        description=(
+            "Venue name as the page gives it, e.g. 'Teatro 3 de Febrero'. Empty string if the "
+            "page names no venue: never guess it from the title or the description."
+        )
+    )
     address: str | None = Field(default=None, description="Street address, if the page gives one.")
     cost: Cost = Field(
         description=(

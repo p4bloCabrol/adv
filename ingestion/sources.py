@@ -1,8 +1,8 @@
 """The two event sources (D-14) and how to walk them.
 
-Pages are discovered by URL patterns found in links, not by CSS selectors (D-08):
-- Santa Fe: the listing pages hold every field, so the model reads the listing pages.
-- Paraná: the listing only links to events; the model reads each event's detail page.
+Pages are discovered by URL patterns found in links, not by CSS selectors (D-08). In both
+sources the listing pages only lead to the events: the model reads each event's detail page,
+the only place with the address (D-23).
 """
 
 from __future__ import annotations
@@ -45,6 +45,8 @@ SANTA_FE = Source(
     city=City.SANTA_FE,
     start_url="https://agenda.santafeciudad.gov.ar/eventos/",
     page_pattern=re.compile(r"/eventos/\?pno=\d+$"),
+    # The listing has no address; each event's page does (D-23 amends D-14).
+    detail_pattern=re.compile(r"/evento/[\w-]+/?$"),
 )
 
 PARANA = Source(

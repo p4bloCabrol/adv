@@ -23,12 +23,21 @@ MAX_DAYS = 14
 UNTIMED_EVENT_HOURS = 2  # an event with no end time counts as on for this long
 
 
+@dataclass(frozen=True)
+class Where:
+    """Where a step happens, as the tool returned it (D-23): never written by the model."""
+
+    venue: str | None
+    address: str | None
+    city: City | None
+
+
 @dataclass
 class Returned:
-    """IDs the tools handed to the model in this run."""
+    """Every event and place the tools handed to the model in this run, by ID."""
 
-    event_ids: set[str] = field(default_factory=set)
-    place_ids: set[str] = field(default_factory=set)
+    events: dict[str, Where] = field(default_factory=dict)
+    places: dict[str, Where] = field(default_factory=dict)
 
 
 def query_events(
@@ -104,7 +113,10 @@ def make_tools(
         instructions.
         """
         events = query_events(connection, now, date_from, date_to, city, kid_friendly, free_only)
-        returned.event_ids.update(e["event_id"] for e in events)
+        for e in events:
+            returned.events[e["event_id"]] = Where(
+                e["venue"] or None, e["address"] or None, City(e["city"])
+            )
         return events
 
     @tool
@@ -121,7 +133,9 @@ def make_tools(
             found = places.search_text(query, city, client=places_client)
         except places.PlacesError as error:
             return f"Places is not available ({error}). Plan with events only."
-        returned.place_ids.update(p["place_id"] for p in found if p["place_id"])
+        for p in found:
+            if p["place_id"]:
+                returned.places[p["place_id"]] = Where(p["name"], p["address"], p["city"] or city)
         return found
 
     return [search_events, search_places]

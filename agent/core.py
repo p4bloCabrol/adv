@@ -10,7 +10,7 @@ import datetime as dt
 import logging
 import os
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import httpx
 from langchain.agents import create_agent
@@ -19,7 +19,8 @@ from langchain_core.exceptions import ModelRefusalError
 
 from agent.guards import GATE_CLOSED, model_classifier, safeguards
 from agent.schemas import MAX_INTRO_CHARS, Kind, Plan, Recommendation, Risk
-from agent.tools import Returned, make_tools
+from agent.tools import Returned, Where, make_tools
+from ingestion import store
 from ingestion.extract import DEFAULT_MODEL
 from ingestion.models import City
 
@@ -57,7 +58,9 @@ How to answer:
   in the same city, and pair them in a two-step plan.
 - Return kind "plans" with 1 to 3 plans of 1 to 3 steps each, lowest risk first. A short or
   free request deserves at least one one-step plan.
-- Every step cites one event_id or one place_id a tool returned, never both. Never invent
+- Every step cites one event_id or one place_id a tool returned, never both. An event
+  from an earlier answer may be cited again; a place must be searched again (its details
+  are not kept between messages). Never invent
   events, venues, prices, tolls or budgets: unknown numbers stay null.
 - Risk (low, medium, high) comes from what the tools returned: ratings and how many,
   reviews from similar groups, opening hours, cost against the budget, kid-friendliness.
@@ -95,28 +98,85 @@ def recommend(
     model,
     connection: sqlite3.Connection,
     now: dt.datetime,
+    history: list[dict] | None = None,
     classify: Callable[[str], bool] | None = None,
     places_client: httpx.Client | None = None,
 ) -> Recommendation:
     """Plans, a question or out of scope for one request. Raises if the agent gave no answer."""
-    returned = Returned()
+    for kind, value in stream_recommendation(
+        text,
+        model=model,
+        connection=connection,
+        now=now,
+        history=history,
+        classify=classify,
+        places_client=places_client,
+    ):
+        if kind == "answer":
+            return value
+    raise AssertionError("unreachable: stream_recommendation always ends with an answer")
+
+
+def stream_recommendation(
+    text: str,
+    *,
+    model,
+    connection: sqlite3.Connection,
+    now: dt.datetime,
+    history: list[dict] | None = None,
+    classify: Callable[[str], bool] | None = None,
+    places_client: httpx.Client | None = None,
+) -> Iterator[tuple[str, str | Recommendation]]:
+    """Run the agent on one request, yielding ("progress", tool_name) as each tool is called,
+    then ("answer", Recommendation) last. `history` holds the session's earlier turns as
+    {role, content}, oldest first. Raises if the agent ends without an answer."""
+    returned = backed_by_history(connection, history or [])
     tools = make_tools(connection, now, returned, places_client)
     agent = build_agent(model, tools, classify or model_classifier(model), now)
+    messages = [*(history or []), {"role": "user", "content": text}]
+    answer = None
     try:
-        result = agent.invoke({"messages": [{"role": "user", "content": text}]})
+        for update in agent.stream({"messages": messages}, stream_mode="updates"):
+            for node_update in update.values():
+                if not node_update:
+                    continue
+                for message in node_update.get("messages", []):
+                    if getattr(message, "text", None) == GATE_CLOSED:
+                        yield "answer", OUT_OF_SCOPE
+                        return
+                    for call in getattr(message, "tool_calls", None) or []:
+                        if call["name"] != Recommendation.__name__:  # the answer, not a tool
+                            log.info("tool %s %s", call["name"], call["args"])
+                            yield "progress", call["name"]
+                answer = node_update.get("structured_response", answer)
     except ModelRefusalError:
         log.warning("the model refused the request")
-        return OUT_OF_SCOPE
-    if result["messages"][-1].text == GATE_CLOSED:
-        return OUT_OF_SCOPE
-    for message in result["messages"]:
-        for tool_call in getattr(message, "tool_calls", None) or []:
-            if tool_call["name"] != Recommendation.__name__:  # the answer itself, printed later
-                log.info("tool %s %s", tool_call["name"], tool_call["args"])
-    answer = result.get("structured_response")
+        yield "answer", OUT_OF_SCOPE
+        return
     if answer is None:
         raise RuntimeError("the agent ended without an answer (call limit reached?)")
-    return keep_backed_plans(answer, returned)
+    yield "answer", keep_backed_plans(answer, returned)
+
+
+def backed_by_history(connection: sqlite3.Connection, history: list[dict]) -> Returned:
+    """Events cited in the session's earlier answers count as returned, read again from our
+    database: a follow-up like "el mismo plan sin la merienda" may reuse them. Places don't:
+    nothing from Google is stored (D-06), so the model must search them again."""
+    returned = Returned()
+    for message in history:
+        if message["role"] != "assistant":
+            continue
+        try:
+            earlier = Recommendation.model_validate_json(message["content"])
+        except ValueError:
+            continue
+        for step in (s for plan in earlier.plans for s in plan.steps if s.event_id):
+            event = store.find_event(connection, step.event_id)
+            if event is not None:
+                returned.events[step.event_id] = Where(
+                    event["venue"] or None, event["address"] or None, City(event["city"])
+                )
+    return returned
 
 
 def keep_backed_plans(answer: Recommendation, returned: Returned) -> Recommendation:

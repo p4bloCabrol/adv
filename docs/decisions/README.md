@@ -46,3 +46,5 @@ One file per decision. The decision log in [plan.en.md](../plan.en.md) and [plan
 | [D-21](D-21-crawler-security.md) | Crawler security: the sites and the model's output are untrusted | accepted |
 | [D-22](D-22-google-places.md) | Google Places: Text Search (New) with reviews, a few calls per request | accepted |
 | [D-23](D-23-where-and-city-first.md) | Every step says where, and the group's city comes first | accepted |
+| [D-24](D-24-api-and-sessions.md) | The API: FastAPI with its built-in SSE, sessions in our own tables | accepted |
+| [D-25](D-25-daily-limit.md) | Per-person daily limit (D-18 layer 4) | accepted |

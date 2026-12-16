@@ -1,3 +1,5 @@
+import dataclasses
+
 import httpx
 import pytest
 
@@ -13,6 +15,8 @@ LISTING_SF_1 = """
 <footer>Todos los derechos reservados</footer>
 </body></html>
 """
+# A source read from its listings only, for the pagination tests (Santa Fe was one before D-23).
+LISTINGS_ONLY = dataclasses.replace(SANTA_FE, name="listings_only", detail_pattern=None)
 LISTING_SF_2 = '<a href="/evento/coro-navideno/">Coro navideño</a><a href="/eventos/?pno=1">1</a>'
 
 LISTING_PR = """
@@ -54,17 +58,25 @@ def fake_fetch(pages: dict[str, str]):
     return fetch, requested
 
 
-def test_santa_fe_walk_follows_pagination_and_returns_listings() -> None:
+def test_santa_fe_walk_follows_pagination_and_returns_each_event_page() -> None:
+    # D-23: Santa Fe's listing has no address, so each event's own page is read.
+    base = "https://agenda.santafeciudad.gov.ar"
     fetch, requested = fake_fetch(
         {
-            "https://agenda.santafeciudad.gov.ar/eventos/": LISTING_SF_1,
-            "https://agenda.santafeciudad.gov.ar/eventos/?pno=2": LISTING_SF_2,
-            "https://agenda.santafeciudad.gov.ar/eventos/?pno=1": LISTING_SF_2,
+            f"{base}/eventos/": LISTING_SF_1,
+            f"{base}/eventos/?pno=2": LISTING_SF_2,
+            f"{base}/eventos/?pno=1": LISTING_SF_2,
+            f"{base}/evento/feria-de-libros/": "<p>Dónde: Plaza 25 de Mayo</p>",
+            f"{base}/evento/coro-navideno/": "<p>Dónde: Catedral</p>",
         }
     )
     pages = walk(SANTA_FE, fetch)
-    assert [p.url for p in pages] == requested
-    assert "https://agenda.santafeciudad.gov.ar/eventos/?pno=2" in requested
+    assert [p.url for p in pages] == [
+        f"{base}/evento/feria-de-libros/",
+        f"{base}/evento/coro-navideno/",
+    ]
+    assert f"{base}/eventos/?pno=2" in requested
+    assert f"{base}/eventos/categorias/agenda-de-verano/" not in requested
 
 
 def test_parana_walk_returns_each_detail_page_once() -> None:
@@ -91,8 +103,8 @@ def test_walk_stops_at_max_pages() -> None:
     }
     endless["https://agenda.santafeciudad.gov.ar/eventos/"] = '<a href="/eventos/?pno=1">1</a>'
     fetch, requested = fake_fetch(endless)
-    walk(SANTA_FE, fetch)
-    assert len(requested) == SANTA_FE.max_pages
+    walk(LISTINGS_ONLY, fetch)
+    assert len(requested) == LISTINGS_ONLY.max_pages
 
 
 def test_ticket_links_keep_their_url_even_if_the_domain_contains_a_widget_name() -> None:
@@ -153,7 +165,7 @@ def test_a_failing_second_listing_page_is_skipped() -> None:
             raise httpx.ConnectTimeout("timed out", request=httpx.Request("GET", url))
         return LISTING_SF_1
 
-    pages = walk(SANTA_FE, fetch)
+    pages = walk(LISTINGS_ONLY, fetch)
     assert [p.url for p in pages] == ["https://agenda.santafeciudad.gov.ar/eventos/"]
 
 
@@ -162,7 +174,7 @@ def test_a_failing_start_page_fails_the_source() -> None:
         raise httpx.ConnectTimeout("timed out", request=httpx.Request("GET", url))
 
     with pytest.raises(httpx.ConnectTimeout):
-        walk(SANTA_FE, fetch)
+        walk(LISTINGS_ONLY, fetch)
 
 
 @pytest.mark.parametrize(
@@ -189,7 +201,7 @@ def test_failed_pagination_pages_do_not_use_up_the_page_budget() -> None:
             )
         return pages.get(url, "<p>listado</p>")
 
-    assert len(walk(SANTA_FE, fetch)) == SANTA_FE.max_pages
+    assert len(walk(LISTINGS_ONLY, fetch)) == LISTINGS_ONLY.max_pages
 
 
 def test_pages_left_in_the_queue_after_too_many_failures_are_counted_as_lost() -> None:
@@ -202,7 +214,7 @@ def test_pages_left_in_the_queue_after_too_many_failures_are_counted_as_lost() -
             return links
         raise httpx.ConnectTimeout("timed out", request=httpx.Request("GET", url))
 
-    walk(SANTA_FE, fetch, on_skip=lost.append)
+    walk(LISTINGS_ONLY, fetch, on_skip=lost.append)
     assert len(lost) == 28  # 10 tried and failed + 18 never tried
 
 
@@ -253,12 +265,12 @@ def test_listing_failures_stop_exactly_at_the_cap_and_report_each_lost_url() -> 
 
     def fetch(url: str) -> str:
         requested.append(url)
-        if url == SANTA_FE.start_url:
+        if url == LISTINGS_ONLY.start_url:
             return "".join(f'<a href="{u}">p</a>' for u in urls)
         raise httpx.ConnectTimeout("timed out", request=httpx.Request("GET", url))
 
-    walk(SANTA_FE, fetch, on_skip=lost.append)
-    assert requested == [SANTA_FE.start_url] + urls[: SANTA_FE.max_pages]
+    walk(LISTINGS_ONLY, fetch, on_skip=lost.append)
+    assert requested == [LISTINGS_ONLY.start_url] + urls[: LISTINGS_ONLY.max_pages]
     assert lost == urls  # the ones tried and failed, then the ones never tried, in order
 
 
@@ -278,7 +290,7 @@ def test_listing_pages_that_link_back_are_fetched_once() -> None:
     page_2 = "https://agenda.santafeciudad.gov.ar/eventos/?pno=2"
     page_3 = "https://agenda.santafeciudad.gov.ar/eventos/?pno=3"
     links = f'<a href="{page_2}">2</a><a href="{page_3}">3</a>'
-    fetch, requested = fake_fetch({SANTA_FE.start_url: links, page_2: links, page_3: links})
+    fetch, requested = fake_fetch({LISTINGS_ONLY.start_url: links, page_2: links, page_3: links})
 
-    walk(SANTA_FE, fetch)
-    assert requested == [SANTA_FE.start_url, page_2, page_3]
+    walk(LISTINGS_ONLY, fetch)
+    assert requested == [LISTINGS_ONLY.start_url, page_2, page_3]

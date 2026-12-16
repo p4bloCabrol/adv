@@ -12,11 +12,11 @@ from hypothesis import strategies as st
 
 from agent.core import keep_backed_plans
 from agent.schemas import Plan, Recommendation, Step
-from agent.tools import Returned
+from agent.tools import Returned, Where
 from ingestion.clean import html_to_text, is_widget_link
 from ingestion.dates import _WEEKDAYS, _shift_years, fix_year, year_for_weekday
 from ingestion.fetch import parse_content_signals
-from ingestion.models import Cost, Event
+from ingestion.models import City, Cost, Event
 from ingestion.safety import has_url_tricks, is_safe_source_url
 from ingestion.sources import PARANA, links_matching
 from ingestion.store import dedupe_key, normalize
@@ -178,23 +178,73 @@ plans = st.builds(
 )
 
 
+wheres = st.builds(
+    Where,
+    venue=st.just("Lugar"),
+    address=st.just("Calle 1"),
+    city=st.sampled_from([City.PARANA, City.SANTA_FE]),
+)
+
+
 @given(
     st.lists(plans, max_size=6),
-    st.sets(st.sampled_from(["e1", "e2"])),
-    st.sets(st.sampled_from(["p1"])),
+    st.dictionaries(st.sampled_from(["e1", "e2"]), wheres),
+    st.dictionaries(st.sampled_from(["p1"]), wheres),
     st.text(max_size=400),
 )
 def test_kept_plans_only_cite_returned_ids_and_respect_counts(
-    candidates: list, event_ids: set, place_ids_returned: set, intro: str
+    candidates: list, events: dict, places_returned: dict, intro: str
 ) -> None:
     answer = Recommendation(kind="plans", intro=intro or "x", plans=candidates)
-    kept = keep_backed_plans(answer, Returned(event_ids, place_ids_returned))
+    kept = keep_backed_plans(answer, Returned(events, places_returned))
     assert len(kept.plans) <= 3 and len(kept.intro) <= 200
-    ranks = [["low", "medium", "high"].index(plan.risk) for plan in kept.plans]
-    assert ranks == sorted(ranks)
+    order = [
+        (plan.crosses_tunnel, ["low", "medium", "high"].index(plan.risk)) for plan in kept.plans
+    ]
+    assert order == sorted(order)  # the group's city first (D-23), then by risk
     for plan in kept.plans:
         assert 1 <= len(plan.steps) <= 3
+        cities = set()
         for step in plan.steps:
             assert step.event_id is not None or step.place_id is not None
-            assert step.event_id is None or step.event_id in event_ids
-            assert step.place_id is None or step.place_id in place_ids_returned
+            assert step.event_id is None or step.event_id in events
+            assert step.place_id is None or step.place_id in places_returned
+            where = events.get(step.event_id) or places_returned[step.place_id]
+            assert (step.venue, step.address, step.city) == (where.venue, where.address, where.city)
+            cities.add(step.city)
+        assert plan.crosses_tunnel == (cities != {kept.profile.origin_city})
+
+
+# --- The extraction eval's place matching (D-23) ---
+
+venue_words = st.lists(
+    st.sampled_from(["teatro", "centro", "cultural", "museo", "sala", "3", "de"]),
+    min_size=1,
+    max_size=6,
+)
+
+
+@given(venue_words, st.text(alphabet="ÁÉÍáéí .,|", max_size=5), st.text(max_size=20))
+def test_a_venue_matches_itself_in_any_case_or_accents_and_inside_a_longer_name(
+    words: list, noise: str, prefix: str
+) -> None:
+    from evals.extraction import same_place
+
+    venue = " ".join(words)
+    want = {"venue": venue, "address": "Racedo 250"}
+    got = {"venue": f"{prefix} {venue.upper()} {noise}", "address": "RACEDO 250, Paraná"}
+    assert same_place(want, got)
+
+
+@given(st.text(max_size=30), st.text(max_size=30))
+def test_addresses_match_on_the_street_whatever_follows_the_first_comma(
+    after_a: str, after_b: str
+) -> None:
+    from evals.extraction import same_place
+
+    venue = {"venue": None}
+    assert same_place(
+        {**venue, "address": f"Racedo 250, {after_a}"},
+        {**venue, "address": f"Racedo 250, {after_b}"},
+    )
+    assert not same_place({**venue, "address": "Racedo 250"}, {**venue, "address": "Racedo 2500"})

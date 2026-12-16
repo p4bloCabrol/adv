@@ -84,7 +84,7 @@ Las pantallas de referencia están en `docs/design/`. La web (etapa 5) y los esq
   - número de orden, título y etiqueta de riesgo (bajo en celeste, medio en gris);
   - resumen: cantidad de paradas · duración · costo total;
   - pasos en una línea de tiempo, cada uno con hora, nombre, detalle corto y etiqueta de costo (`Gratis`, `A la gorra`, `[$]`);
-  - aviso de cruce a Santa Fe por el túnel, con el peaje, cuando corresponde;
+  - aviso de cruce del túnel a la otra ciudad (en cualquier sentido), con el peaje, cuando corresponde (D-23);
   - señales a favor (✓, celeste) y en contra (!, rosa) (D-05);
   - una explicación de 1 o 2 frases;
   - botones "Vamos con este plan" (primario, magenta) y "Cambiar algo".
@@ -101,8 +101,8 @@ Las pantallas de referencia están en `docs/design/`. La web (etapa 5) y los esq
 
 ### Lo que el diseño le pide al esquema `Recommendation`
 - `profile`: personas, edades de los chicos, día y franja, movilidad, tope de presupuesto.
-- `Plan`: título, riesgo (`low | medium | high`), señales (`signals_for[]`, `signals_against[]`), explicación, duración, costo total, cruce a Santa Fe (y peaje).
-- `Step`: hora, nombre, detalle, costo (`free | pay_what_you_want | paid`, con un monto aproximado si es pago), `place_id` o `event_id`.
+- `Plan`: título, riesgo (`low | medium | high`), señales (`signals_for[]`, `signals_against[]`), explicación, duración, costo total, cruce del túnel (y peaje) (D-23).
+- `Step`: hora, nombre, detalle, lugar, dirección y ciudad (D-23), costo (`free | pay_what_you_want | paid`, con un monto aproximado si es pago), `place_id` o `event_id`.
 - Los textos entre corchetes del diseño (`[PRESUPUESTO]`, `[$ TOTAL]`, `[PEAJE]`, `[$]`) son datos que todavía no tenemos: no se inventan. Salen del pedido, de Places o de la base, y si no hay dato no se muestra un número.
 
 ## Plan por etapas
@@ -127,7 +127,7 @@ Claude Code construye la app de a una etapa por vez: cada etapa es una rama y un
    - FastAPI con `POST /chat` (SSE, con `session_id`), `POST /outings/{id}/result` y `GET /history`.
    - **Terminado cuando:** hay pruebas de cada endpoint con el modelo simulado, sin llamadas reales.
 5. **Web app.**
-   - Chat con respuesta progresiva, las tarjetas de plan del diseño (pasos con horario, etiqueta de costo, aviso de cruce a Santa Fe, riesgo con texto) y el selector Lista / Mapa.
+   - Chat con respuesta progresiva, las tarjetas de plan del diseño (pasos con horario, etiqueta de costo, aviso de cruce del túnel, riesgo con texto) y el selector Lista / Mapa.
    - Instalable en el celular (manifest y service worker). Colores y logo de la marca.
    - **Terminado cuando:** el flujo pedido → planes → elegir plan funciona en el celular contra la API local.
 6. **Memoria de salidas.**
@@ -238,7 +238,7 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
   - **Santa Fe:** `agenda.santafeciudad.gov.ar` (WordPress). El `robots.txt` solo bloquea `/wp-admin/`. El RSS tiene solo el post de prueba de WordPress, la ruta REST de eventos responde 401 y no hay iCal. Los datos están al día (con año), y cada tarjeta trae título, fechas, horario, lugar, categoría y costo ("Gratuito" o "Arancelado", sin montos). El listado `/eventos/` tiene unas 4 páginas (`?pno=N`).
   - **Paraná:** `www.parana.gob.ar/agenda`. El `robots.txt` no tiene reglas, solo un bloque de "content signals" sin valores. El RSS es de noticias, no de eventos, y el portal de datos abiertos no tiene un dataset de eventos. El listado tiene 2 páginas que mezclan eventos pasados y próximos. Cada evento tiene su página de detalle (`/landingsagenda/<slug>`) con día, horario, lugar con dirección, organizador y precio en texto libre. Las fechas no traen año.
 - **Decisión:** se rastrea el HTML de esas dos agendas:
-  - Santa Fe: todas las páginas de `/eventos/`;
+  - Santa Fe: todas las páginas de `/eventos/` y la página de detalle de cada evento (cambio del 16/12/2026: el listado no tiene dirección y la página de detalle sí; ver D-23);
   - Paraná: todas las páginas de `/agenda` y la página de detalle de cada evento.
   - Reglas: una pasada por día; un user agent que identifica al rastreador con la URL del repo; revisar `robots.txt` y las content signals en cada pasada, y frenar si una señal prohíbe el uso con IA (`ai-input=no`); una pausa entre pedidos; guardar y mostrar siempre el link a la fuente.
   - Para Paraná, el año es aquel (el anterior, el actual o el siguiente) en que ese día y mes caen en el día de la semana indicado, el más cercano a hoy. Lo comprueba el código, no el modelo: "Jueves 10 de diciembre" visto el 14/12/2026 es de 2026, aunque ya pasó.
@@ -329,6 +329,16 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 - **Descartado:** solo campos básicos (el agente no tendría con qué juzgar el riesgo); puntaje sin reseñas (US$ 5 más barato cada 1000, pero el riesgo se apoyaría en un número sin un porqué); el paquete `googlemaps` de Python (apunta a la API vieja, y `httpx` ya está).
 - **Se revisa si:** las llamadas del mes se acercan a las 1000 gratis, o la evaluación muestra que las reseñas no cambian el riesgo que da el agente.
 
+### D-23 · Cada paso dice dónde, y la ciudad del grupo va primero
+- **Contexto:** las primeras pruebas reales del agente (etapa 3) mostraron dos huecos. Los planes nunca decían dónde era cada paso: `Step` no tenía lugar ni dirección, así que ni las direcciones de Paraná que ya estaban guardadas llegaban al usuario, y los eventos de Santa Fe no tenían dirección porque solo se leían los listados (D-14), que no la muestran; la página de detalle de cada evento sí ("Dónde: Ríos de Gula, 1 de enero 1400, Santa Fe", revisado el 16/12/2026). Y las dos ciudades se buscaban igual, así que un grupo que no decía su ciudad recibía planes del otro lado del túnel. Pablo: el lugar es clave; buscarlo en Google es mala estrategia; la ciudad del grupo va primero y la otra es el plan B.
+- **Decisión:**
+  - Cada `Step` lleva `venue`, `address` y `city`, que completa el código con lo que devolvió la herramienta (la fila del evento o el resultado de Places), nunca el modelo.
+  - Santa Fe se recorre como Paraná: listados y la página de detalle de cada evento (cambia D-14). Son unas 35 páginas y llamadas al modelo más por pasada diaria (unos 70 s de pausas de cortesía y menos de un centavo de dólar de Haiku); las fallas siguen con el mismo tope.
+  - La ciudad del grupo va primero y la otra es el plan B. Si el pedido no dice la ciudad, es Paraná, y el perfil lo muestra para que el usuario pueda corregirlo.
+  - El cruce del túnel lo decide el código según las ciudades de los pasos (`crosses_tunnel`, en los dos sentidos). Suma una señal en contra, y los planes en la ciudad del grupo se ordenan antes que los del plan B, y después por riesgo.
+- **Descartado:** buscar en Google Places el lugar de los eventos (una segunda fuente puede no coincidir con la agenda, cuesta una llamada por evento, y la agenda ya tiene la dirección); preguntar la ciudad en cada pedido (una pregunta más en casi todos los pedidos, cuando la mayoría de los usuarios está en Paraná).
+- **Se revisa si:** los usuarios de Santa Fe pasan a ser mayoría, o una fuente deja de publicar direcciones.
+
 ### Pendiente de decidir
 - ~~Qué modelo usar para el agente y cuál para la extracción.~~ Decidido en D-17.
 - Dónde se hace el deploy de la API y de la web (etapa 8). La base está decidida en D-19.
@@ -339,8 +349,9 @@ Dos evaluaciones que se corren con un comando y dejan un reporte con fecha en `e
 
 | Qué se mide | Datos | Cómo se verifica | Meta inicial |
 |---|---|---|---|
-| Extracción: fecha y hora correctas | 30 eventos cargados a mano | Comparación exacta con lo esperado | 90 % o más |
-| Extracción: costo bien clasificado (gratis, a la gorra, pago) | Los mismos 30 | Comparación exacta | 85 % o más |
+| Extracción: fecha y hora correctas | 51 eventos cargados a mano (30 al principio; páginas de eventos de Santa Fe sumadas con D-23) | Comparación exacta con lo esperado | 90 % o más |
+| Extracción: costo bien clasificado (gratis, a la gorra, pago) | Los mismos 51 | Comparación exacta | 85 % o más |
+| Extracción: lugar y dirección (D-23) | Eventos etiquetados con su lugar, incluidos los que no tienen | Nombre del lugar contenido en un sentido u otro; calle y número exactamente iguales | 90 % o más |
 | Extracción: duplicados entre fuentes | Pares marcados a mano | Cuántos quedan sin unir | Ninguno |
 | Agente: respuesta válida | 10 a 15 pedidos | Valida contra el esquema `Recommendation` | 100 % |
 | Agente: respeta las restricciones | Los mismos pedidos | Presupuesto, ciudad y fecha del pedido; ningún evento vencido | 100 % |

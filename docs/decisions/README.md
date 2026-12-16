@@ -45,3 +45,4 @@ One file per decision. The decision log in [plan.en.md](../plan.en.md) and [plan
 | [D-20](D-20-quality-before-pr.md) | Quality before every PR: review, tests without blind spots, CI | accepted |
 | [D-21](D-21-crawler-security.md) | Crawler security: the sites and the model's output are untrusted | accepted |
 | [D-22](D-22-google-places.md) | Google Places: Text Search (New) with reviews, a few calls per request | accepted |
+| [D-23](D-23-where-and-city-first.md) | Every step says where, and the group's city comes first | accepted |

@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/) as described in [D-11](docs/decisions/D-11-branches-and-semver.md): `0.N.0` closes stage N, and `1.0.0` is the published demo.
 
+## [0.3.1] - 2026-12-16
+
+Fixes from the first real runs of the stage 3 agent: plans now say where each step is, and the group's own city comes first.
+
+### Fixed
+- Every plan step shows its venue, address and city. Code copies them from the event in the database or from Google Places, never from the model.
+- The group's city comes first and the other city is plan B. A request with no city is treated as Paraná, and the profile says so. Crossing the tunnel adds one signal against the plan.
+- Santa Fe events now have an address: each event's own page is read, as in Paraná (amends D-14).
+- Extraction keeps full titles (with the part after "|"), so the same event is stored once. The venue stays empty when the page names none, and an event only mentioned with a link to its own page is read there.
+
+### Added
+- The extraction eval covers 20 Santa Fe event pages and checks venue and address, with a new target of at least 90%. It also checks 8 cases of the same event seen on two pages. Result: 100% on every metric.
+
+### Decisions
+- D-23: every step says where, and the group's city comes first.
+
 ## [0.3.0] - 2026-12-15
 
 Stage 3: console agent. From a request in Spanish, it returns up to 3 outing plans in Paraná and Santa Fe, ranked by the risk of the outing going badly.

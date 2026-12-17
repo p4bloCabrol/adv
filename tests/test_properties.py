@@ -265,7 +265,9 @@ def test_never_more_admitted_than_the_limits_allow(gets_plans: list, messages: i
     for with_plans in gets_plans:  # each request is answered with plans or not
         if limits.admit(connection, who, "2026-12-17") is None:
             admitted += 1
-            if with_plans:  # the slot admit held is used
+            if not limits.hold_plans(connection, who, "2026-12-17"):  # the stream starts
+                continue
+            if with_plans:  # the held slot is used
                 plans_given += 1
             else:  # a question or out of scope gives the slot back
                 limits.release_plans(connection, who, "2026-12-17")

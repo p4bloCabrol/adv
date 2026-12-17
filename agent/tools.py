@@ -8,6 +8,7 @@ to drop plans that cite something no tool returned.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import sqlite3
 from dataclasses import dataclass, field
 
@@ -20,6 +21,7 @@ from ingestion.models import City
 
 MAX_EVENTS = 20
 MAX_DAYS = 14
+MIN_PRICE_ARS = 100  # smaller numbers in a price text are counts ("2x1"), not pesos
 UNTIMED_EVENT_HOURS = 2  # an event with no end time counts as on for this long
 
 
@@ -30,6 +32,9 @@ class Where:
     venue: str | None
     address: str | None
     city: City | None
+    name: str | None = None  # the event's title or the place's name, as the tool gave it
+    prices: tuple[int, ...] = ()  # amounts in the event's published price text, in pesos
+    free: bool = False  # the agenda says the event is free (Places never does)
 
 
 @dataclass
@@ -87,6 +92,28 @@ def has_ended(event: dict, now: dt.datetime) -> bool:
     return False
 
 
+def event_where(event: dict) -> Where:
+    """Where, name and price of an agenda event, as stored: never the model's."""
+    return Where(
+        event["venue"] or None,
+        event["address"] or None,
+        City(event["city"]),
+        event["title"],
+        prices_in(event.get("price_text")),
+        event.get("cost") == "free",
+    )
+
+
+def prices_in(text: str | None) -> tuple[int, ...]:
+    """The peso amounts in a published price ("Platea $20.000 / Pullman $15.000").
+
+    Only numbers after a "$": a year, a date or a phone number in the same text is not a
+    price (found in review).
+    """
+    amounts = (int(raw.replace(".", "")) for raw in re.findall(r"\$\s*(\d[\d.]*\d|\d)", text or ""))
+    return tuple(amount for amount in amounts if amount >= MIN_PRICE_ARS)
+
+
 def make_tools(
     connection: sqlite3.Connection,
     now: dt.datetime,
@@ -114,9 +141,7 @@ def make_tools(
         """
         events = query_events(connection, now, date_from, date_to, city, kid_friendly, free_only)
         for e in events:
-            returned.events[e["event_id"]] = Where(
-                e["venue"] or None, e["address"] or None, City(e["city"])
-            )
+            returned.events[e["event_id"]] = event_where(e)
         return events
 
     @tool
@@ -133,9 +158,11 @@ def make_tools(
             found = places.search_text(query, city, client=places_client)
         except places.PlacesError as error:
             return f"Places is not available ({error}). Plan with events only."
+        # A place outside Paraná and Santa Fe is dropped, not given the searched city:
+        # locationBias only biases, so results from elsewhere can come back (found in review).
+        found = [p for p in found if p["place_id"] and p["city"]]
         for p in found:
-            if p["place_id"]:
-                returned.places[p["place_id"]] = Where(p["name"], p["address"], p["city"] or city)
+            returned.places[p["place_id"]] = Where(p["name"], p["address"], p["city"], p["name"])
         return found
 
     return [search_events, search_places]

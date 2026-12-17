@@ -39,6 +39,8 @@ def event(**changes) -> Event:
         "https://user@www.parana.gob.ar/x",
         "https://www.parana.gob.ar/x y",
         "https://www.parana.gob.ar/\tx",
+        "https://www.parana.gob.ar:8443/landingsagenda/x",  # another service (found in review)
+        "https://www.parana.gob.ar:99999/x",  # not a port at all
     ],
 )
 def test_unsafe_source_urls_are_rejected(url: str) -> None:
@@ -106,3 +108,8 @@ def test_source_url_length_limit_is_inclusive() -> None:
 def test_a_field_exactly_at_its_limit_is_left_whole() -> None:
     title = "A" * MAX_LENGTHS["title"]
     assert cap_lengths(event(title=title)).title == title
+
+
+def test_the_default_https_port_written_out_is_still_safe() -> None:
+    kept, rejected = safe_events([event(source_url="https://www.parana.gob.ar:443/x")], HOST)
+    assert (len(kept), rejected) == (1, 0)

@@ -257,7 +257,11 @@ def test_search_events_records_what_it_returned(db) -> None:
     returned = Returned()
     search_events, _ = make_tools(db, NOW, returned)
     search_events.invoke({"date_from": "2026-12-19", "date_to": "2026-12-19"})
-    assert returned.events == {titeres_id(db): Where("Parque Urquiza", None, City.PARANA)}
+    assert returned.events == {
+        titeres_id(db): Where(
+            "Parque Urquiza", None, City.PARANA, "Títeres en el parque", free=True
+        )
+    }
 
 
 # --- Google Places -------------------------------------------------------------------------
@@ -266,6 +270,7 @@ PLACE = {
     "id": "ChIJ123",
     "displayName": {"text": "Heladería Costanera"},
     "formattedAddress": "Av. Laurencena 100, Paraná",
+    "location": {"latitude": -31.7280, "longitude": -60.5300},
     "googleMapsUri": "https://maps.google.com/?cid=1",
     "rating": 4.6,
     "userRatingCount": 812,
@@ -301,7 +306,7 @@ def test_places_asks_for_the_d22_fields_near_the_city(monkeypatch) -> None:
     assert str(request.url) == places.SEARCH_URL
     assert request.headers["X-Goog-Api-Key"] == "test-key"
     assert request.headers["X-Goog-FieldMask"] == (
-        "places.id,places.displayName,places.formattedAddress,places.googleMapsUri,"
+        "places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,"
         "places.rating,places.userRatingCount,places.priceLevel,places.regularOpeningHours,"
         "places.goodForChildren,places.reviews"
     )
@@ -593,31 +598,40 @@ def test_from_santa_fe_a_step_in_parana_crosses_the_tunnel() -> None:
 
 
 @pytest.mark.parametrize(
-    "address, city",
+    "location, city",
     [
-        ("Av. Laurencena 100, E3100 Paraná, Entre Ríos, Argentina", City.PARANA),
-        ("Paraná 3200, S3000 Santa Fe de la Vera Cruz, Santa Fe, Argentina", City.SANTA_FE),
-        ("Ruta 168 km 0, Santa Fe, Argentina", City.SANTA_FE),
-        ("Av. Corrientes 1000, C1043 Buenos Aires, Argentina", None),
+        ({"latitude": -31.7319, "longitude": -60.5238}, City.PARANA),
+        ({"latitude": -31.6333, "longitude": -60.7000}, City.SANTA_FE),
+        # A venue on the Santa Fe side of the tunnel, with a short address and no city part.
+        ({"latitude": -31.6510, "longitude": -60.6650}, City.SANTA_FE),
+        ({"latitude": -32.9468, "longitude": -60.6393}, None),  # Rosario: same province
+        ({"latitude": -33.7167, "longitude": -58.6600}, None),  # Villa Paranacito
         (None, None),
+        ({"latitude": "x"}, None),
     ],
 )
-def test_the_city_of_a_place_comes_from_its_province(address, city) -> None:
-    assert places.city_of(address) == city
+def test_the_city_of_a_place_comes_from_its_distance_to_each_center(location, city) -> None:
+    # Found in review: by address text, short addresses had no city and "Villa
+    # Paranacito" contained "Paraná".
+    assert places.city_near(location) == city
 
 
-def test_a_place_with_no_known_province_takes_the_searched_city(db, monkeypatch) -> None:
+def test_a_place_outside_both_cities_is_dropped(db, monkeypatch) -> None:
+    # Found in review: it used to take the searched city, so a far-away venue showed up as
+    # a same-city plan. locationBias only biases the search.
     monkeypatch.setenv("GOOGLE_PLACES_API_KEY", "test-key")
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"places": [{**PLACE, "formattedAddress": "Costanera"}]})
+        return httpx.Response(
+            200, json={"places": [{**PLACE, "location": {"latitude": -32.95, "longitude": -60.64}}]}
+        )
 
     returned = Returned()
     _, search_places = make_tools(
         db, NOW, returned, httpx.Client(transport=httpx.MockTransport(handler))
     )
-    search_places.invoke({"query": "heladería", "city": "santa_fe"})
-    assert returned.places["ChIJ123"] == Where("Heladería Costanera", "Costanera", City.SANTA_FE)
+    found = search_places.invoke({"query": "heladería", "city": "santa_fe"})
+    assert found == [] and returned.places == {}  # neither shown to the model nor citable
 
 
 def test_signals_on_a_plan_that_does_not_cross_are_kept_whatever_they_say() -> None:
@@ -662,7 +676,9 @@ def test_an_empty_stored_address_reaches_the_user_as_null(db) -> None:
     returned = Returned()
     search_events, _ = make_tools(db, NOW, returned)
     search_events.invoke({"date_from": "2026-12-19", "date_to": "2026-12-19"})
-    assert list(returned.events.values()) == [Where(None, None, City.PARANA)]
+    assert list(returned.events.values()) == [
+        Where(None, None, City.PARANA, "Títeres en el parque", free=True)
+    ]
 
 
 def test_the_prompt_leaves_an_unstated_city_for_the_code_to_mark_as_assumed() -> None:
@@ -676,3 +692,50 @@ def test_the_prompt_leaves_an_unstated_city_for_the_code_to_mark_as_assumed() ->
     assert "leave profile.origin_city null" in prompt
     assert 'set profile.origin_city to "parana"' not in prompt
     assert "leave null" in Profile.model_fields["origin_city"].description
+
+
+def test_numbers_and_names_on_a_plan_come_from_the_tools_never_the_model() -> None:
+    # Found in review: the step name, its price, the toll and the total were the model's.
+    from agent.core import keep_backed_plans
+
+    invented = Step(
+        name="Recital gratuito de X", detail="x", cost="paid", event_id="e1", approx_cost_ars=8000
+    )
+    plan = plan_with(invented).model_copy(update={"toll_ars": 1500, "total_cost_ars": 9500})
+    real = Where(
+        "Teatro 3 de Febrero", "25 de Junio 60", City.PARANA, "Coro de Navidad", prices=(15000,)
+    )
+    [kept] = keep_backed_plans(
+        Recommendation(kind="plans", intro="x", plans=[plan]), Returned({"e1": real})
+    ).plans
+    assert kept.steps[0].name == "Coro de Navidad"
+    assert (kept.steps[0].approx_cost_ars, kept.toll_ars, kept.total_cost_ars) == (None, None, None)
+
+    # Found in review: an amount the agenda published for the event is kept.
+    published = plan_with(invented.model_copy(update={"approx_cost_ars": 15000}))
+    [kept] = keep_backed_plans(
+        Recommendation(kind="plans", intro="x", plans=[published]), Returned({"e1": real})
+    ).plans
+    assert kept.steps[0].approx_cost_ars == 15000
+
+    # A total of $0 only when the agenda says every step is free, never on the model's word.
+    says_free = plan_with(Step(name="x", detail="x", cost="free", event_id="e1"))
+    [kept] = keep_backed_plans(
+        Recommendation(kind="plans", intro="x", plans=[says_free]), Returned({"e1": real})
+    ).plans
+    assert kept.total_cost_ars is None
+    agenda_free = Where("Plaza", None, City.PARANA, "Feria", free=True)
+    [kept] = keep_backed_plans(
+        Recommendation(kind="plans", intro="x", plans=[says_free]), Returned({"e1": agenda_free})
+    ).plans
+    assert kept.total_cost_ars == 0
+
+
+def test_peso_amounts_are_read_from_a_published_price() -> None:
+    from agent.tools import prices_in
+
+    assert prices_in("Platea $20.000 / Pullman $15.000") == (20000, 15000)
+    assert prices_in("Entrada general: $5000. Promo 2x1") == (5000,)
+    assert prices_in("Gratuito") == () and prices_in(None) == ()
+    # Found in review: a year or a phone number is not a price.
+    assert prices_in("Entrada $5.000 (hasta el 31/12/2026). Reservas 343 4123456") == (5000,)

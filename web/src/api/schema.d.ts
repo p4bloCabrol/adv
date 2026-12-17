@@ -21,7 +21,7 @@ export interface paths {
          *     - `answer` (`AnswerEvent`): the last event; holds the `Recommendation` (plans, a question, or out of scope) and the `session_id` to send with the next message.
          *     - `error` (`ErrorEvent`): the last event when the agent could not answer.
          *
-         *     Limits per person and day (D-25): a few messages and one answer with plans; past them the request gets 429 before any event is sent.
+         *     Limits per person and day (D-25): a few messages and one answer with plans; past them the request gets 429 before any event is sent. Two requests from the same person running at once can't both get plans: the second ends with an `error` event saying today's search is used.
          */
         post: operations["chat_chat_post"];
         delete?: never;

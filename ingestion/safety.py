@@ -41,9 +41,16 @@ def is_safe_source_url(url: str, host: str) -> bool:
         return False
     try:
         parts = urlsplit(url)
+        port = parts.port  # raises for a port that isn't a number
     except ValueError:
         return False
-    return parts.scheme == "https" and (parts.hostname or "").lower() == host.lower()
+    # The default port only: https://host:8443/ is another service on the same host, and
+    # this URL is shown to users as the event's source (found in review).
+    return (
+        parts.scheme == "https"
+        and (parts.hostname or "").lower() == host.lower()
+        and port in (None, 443)
+    )
 
 
 def cap_lengths(event: Event) -> Event:

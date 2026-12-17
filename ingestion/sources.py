@@ -33,6 +33,8 @@ class Source:
     detail_pattern: re.Pattern[str] | None = None
     """Links to one event's page. None when the listing itself is what the model reads."""
     max_pages: int = 10
+    max_details: int = 60
+    """Event pages read per pass at most; the rest are logged, not counted as lost."""
 
     @property
     def host(self) -> str:
@@ -141,7 +143,18 @@ def walk(
         for url in links_matching(page.html, page.url, source.detail_pattern):
             detail_urls.setdefault(url, None)
     details: list[Page] = []
-    remaining = list(detail_urls)
+    # A cap on event pages: each one is a request to the site and a paid model call, so a
+    # listing that suddenly links hundreds can't run up either (found in review).
+    remaining = list(detail_urls)[: source.max_details]
+    if len(detail_urls) > source.max_details:
+        # Logged, not reported as lost: they weren't failures, and the "pages lost" alert
+        # must keep meaning the site is failing (found in review).
+        log.warning(
+            "%s: %s event pages over the cap of %s were not read",
+            source.name,
+            len(detail_urls) - source.max_details,
+            source.max_details,
+        )
     while remaining and failures < source.max_pages:
         page = _fetch_or_skip(fetch, remaining.pop(0), on_skip)
         if page is None:

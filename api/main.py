@@ -11,7 +11,7 @@ import logging
 import sqlite3
 import tomllib
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Annotated
@@ -22,7 +22,7 @@ from fastapi.sse import EventSourceResponse
 
 from agent.core import default_model, stream_recommendation
 from agent.schemas import Kind, Plan, Recommendation
-from api.limits import Limits
+from api.limits import PLANS_USED, Limits
 from api.models import (
     DEVICE_ID_PATTERN,
     SESSION_ID_PATTERN,
@@ -58,6 +58,7 @@ NOT_FOUND_OUTING = "No encontré esa salida."
 async def lifespan(app: FastAPI):
     """Read the limits once: a bad setting stops the API here, not on the first chat (D-25)."""
     app.state.limits = Limits.from_env()
+    store.connect().close()  # the schema and any migration, once; requests just open it
     yield
 
 
@@ -78,11 +79,18 @@ app = FastAPI(
 # --- Dependencies (tests replace them with fakes) ---
 
 
-def get_connection(request: Request) -> sqlite3.Connection:
-    """One connection for the app, shared across threads (the agent's tools run in a pool)."""
-    if getattr(request.app.state, "connection", None) is None:
-        request.app.state.connection = store.connect(across_threads=True)
-    return request.app.state.connection
+def get_connection() -> Iterator[sqlite3.Connection]:
+    """One connection per request, closed after the response is sent (scope="request").
+
+    Not one for the whole app: a connection has a single transaction, so one request's
+    rollback could undo another's writes (found in review). Within a request it is shared
+    with the agent's tools, which run in a thread pool.
+    """
+    connection = store.open_database(across_threads=True)
+    try:
+        yield connection
+    finally:
+        connection.close()
 
 
 def get_model():
@@ -117,7 +125,7 @@ DeviceId = Annotated[
         description="A random ID the web app keeps on the device (8 to 64 letters, digits, -).",
     ),
 ]
-Connection = Annotated[sqlite3.Connection, Depends(get_connection)]
+Connection = Annotated[sqlite3.Connection, Depends(get_connection, scope="request")]
 Now = Annotated[dt.datetime, Depends(get_now)]
 
 
@@ -152,8 +160,47 @@ def admit_chat(
     session_id = body.session_id or str(uuid.uuid4())
     if body.session_id is None:
         store.create_session(connection, session_id, device_id, now.isoformat())
-    history = store.session_messages(connection, session_id)[-HISTORY_TURNS:]
+    history = complete_turns(store.session_messages(connection, session_id))[-HISTORY_TURNS:]
     return ChatContext(session_id, history, who, day)
+
+
+@dataclass
+class PlansHold:
+    """Today's answer with plans, taken by a /chat stream while it runs (D-25)."""
+
+    held: bool = False
+    delivered: bool = False
+
+
+def hold_for_request(
+    context: Annotated[ChatContext, Depends(admit_chat)],
+    connection: Connection,
+    limits: Annotated[Limits, Depends(get_limits)],
+) -> Iterator[PlansHold]:
+    """Gives the plans slot back when the request ends without plans.
+
+    A request-scoped dependency, not the stream's own `finally`: FastAPI doesn't close the
+    stream when the client leaves, so that `finally` ran later, on a closed connection,
+    and the slot was lost for the day (found in review). This teardown runs after the
+    response in every case, before the connection it depends on is closed.
+    """
+    hold = PlansHold()
+    try:
+        yield hold
+    finally:
+        if hold.held and not hold.delivered:
+            limits.release_plans(connection, context.who, context.day)
+
+
+def complete_turns(messages: list[dict]) -> list[dict]:
+    """Only user messages with their answer, in pairs: a request that failed left its user
+    message alone (before this fix), and a window must not start on an answer whose
+    question was cut off (found in review)."""
+    pairs = []
+    for previous, message in zip(messages, messages[1:], strict=False):
+        if previous["role"] == "user" and message["role"] == "assistant":
+            pairs += [previous, message]
+    return pairs
 
 
 @app.post(
@@ -168,7 +215,9 @@ def admit_chat(
         "question, or out of scope) and the `session_id` to send with the next message.\n"
         "- `error` (`ErrorEvent`): the last event when the agent could not answer.\n\n"
         "Limits per person and day (D-25): a few messages and one answer with plans; past "
-        "them the request gets 429 before any event is sent."
+        "them the request gets 429 before any event is sent. Two requests from the same "
+        "person running at once can't both get plans: the second ends with an `error` "
+        "event saying today's search is used."
     ),
     responses={
         404: {"model": ErrorMessage, "description": "The session_id is not this device's."},
@@ -178,6 +227,7 @@ def admit_chat(
 def chat(
     body: ChatRequest,
     context: Annotated[ChatContext, Depends(admit_chat)],
+    hold: Annotated[PlansHold, Depends(hold_for_request, scope="request")],
     connection: Connection,
     now: Now,
     limits: Annotated[Limits, Depends(get_limits)],
@@ -186,9 +236,13 @@ def chat(
     places_client: Annotated[httpx.Client | None, Depends(get_places_client)],
 ) -> Iterable[ChatEvent]:
     answer: Recommendation | None = None
-    plans_delivered = False
     try:
-        store.add_message(connection, context.session_id, "user", body.message, now.isoformat())
+        # The plans slot is taken once the stream runs, so a request that never starts
+        # can't keep it; hold_for_request gives it back unless plans went out.
+        hold.held = limits.hold_plans(connection, context.who, context.day)
+        if not hold.held:
+            yield ErrorEvent(message=PLANS_USED)
+            return
         for kind, value in stream_recommendation(
             body.message,
             model=model,
@@ -202,24 +256,21 @@ def chat(
                 yield ProgressEvent(tool=value, label=PROGRESS_LABELS.get(value, "Pensando"))
             else:
                 answer = value
-        store.add_message(
+        # The question and its answer are stored together, only once there is an answer:
+        # a failed request leaves no lone user message in the history (found in review).
+        store.add_turn(
             connection,
             context.session_id,
-            "assistant",
+            body.message,
             for_storage(answer).model_dump_json(),
             now.isoformat(),
         )
-        plans_delivered = answer.kind == Kind.PLANS and bool(answer.plans)
+        hold.delivered = answer.kind == Kind.PLANS and bool(answer.plans)
         yield AnswerEvent(session_id=context.session_id, recommendation=answer)
     except Exception:  # the user gets a fixed message; the log keeps the cause
         log.exception("the agent failed on session %s", context.session_id)
-        plans_delivered = False
+        hold.delivered = False
         yield ErrorEvent(message=AGENT_FAILED)
-    finally:
-        # Also runs when the client leaves mid-stream (GeneratorExit isn't an Exception):
-        # only an answer with plans uses today's plans slot.
-        if not plans_delivered:
-            limits.release_plans(connection, context.who, context.day)
 
 
 def for_storage(answer: Recommendation) -> Recommendation:

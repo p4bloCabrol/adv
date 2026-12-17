@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/) as described in [D-11](docs/decisions/D-11-branches-and-semver.md): `0.N.0` closes stage N, and `1.0.0` is the published demo.
 
+## [0.5.1] - 2026-12-17
+
+Fixes found by reviewing the API and the agent while building the web app.
+
+### Fixed
+- The day's search can't be lost anymore. It used to be lost when a request failed before the answer started, or when someone closed the app mid-answer.
+- A failed request no longer leaves a question without an answer in the conversation history.
+- Each request has its own database connection, so one request's error can't undo another's data.
+- Plans no longer show names, prices or totals the model wrote:
+  - names come from the agenda or Google Places;
+  - a price is shown only if the agenda published it;
+  - a total of $0 is shown only when the agenda says everything is free;
+  - no toll is shown.
+- Google Places venues are placed by their location, within 15 km of Paraná or Santa Fe. Venues from other towns are left out.
+- Smaller fixes:
+  - refused messages count for the IP too;
+  - an event's source link must use the site's default port;
+  - each daily pass reads at most 60 event pages per agenda.
+
 ## [0.5.0] - 2026-12-17
 
 Stage 5: web app. The installable web app, built from the design and the stage 4 API, tested on a phone.

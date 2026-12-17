@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/) as described in [D-11](docs/decisions/D-11-branches-and-semver.md): `0.N.0` closes stage N, and `1.0.0` is the published demo.
 
+## [0.5.0] - 2026-12-17
+
+Stage 5: web app. The installable web app, built from the design and the stage 4 API, tested on a phone.
+
+### Added
+- A chat that shows progress while the agent searches, then the plans:
+  - profile chips; an assumed city can be corrected;
+  - plan cards with steps, times, venue and address, cost tags, the tunnel notice, signals for and against, and the risk;
+  - a Lista / Mapa toggle; the map is a Google Maps Embed per plan.
+- "Vamos con este plan" saves the outing and opens a confirmation screen. "Cambiar algo" prefills the message box.
+- The day's conversation is kept on the device and can be resumed when the app reopens.
+- A message box that grows with the text, with the send button inside it.
+- Installable as a PWA, with the "VA" logo and the brand colors.
+- API types generated from the OpenAPI, and unit tests for the web logic. CI runs the web tests and lint.
+
+### Fixed
+- The agent now leaves an unstated city empty, so the app can show Paraná as assumed and offer to change it.
+
+### Decisions
+- D-26: the web app. It uses plain CSS, a hand-written PWA and Google Maps Embed for the map.
+
 ## [0.4.0] - 2026-12-17
 
 Stage 4: API. A FastAPI service between the web app (stage 5) and the agent.

@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/) as described in [D-11](docs/decisions/D-11-branches-and-semver.md): `0.N.0` closes stage N, and `1.0.0` is the published demo.
 
+## [0.4.0] - 2026-12-17
+
+Stage 4: API. A FastAPI service between the web app (stage 5) and the agent.
+
+### Added
+- `POST /chat` streams Server-Sent Events: progress while the agent searches events and places, then the answer (plans, a question or out of scope) with a `session_id` to continue the chat.
+- `POST /outings` saves the chosen plan ("Vamos con este plan"); `POST /outings/{id}/result` logs how it went; `GET /history` lists past outings.
+- A daily limit per person: 10 messages and one answer with plans, counted by device and by IP. IPs are stored only as salted hashes.
+- Nothing from Google is stored except the `place_id`, and plans with Google places are stored without the model's words about them, which would go stale.
+- Documentation is FastAPI's OpenAPI at `/docs` and `/redoc`, exported to `docs/api/openapi.json`.
+- `uv run uvicorn api.main:app --reload` runs it locally.
+
+### Decisions
+- D-24: the API, with FastAPI's built-in SSE and sessions in our own tables.
+- D-25: the per-person daily limit.
+
 ## [0.3.1] - 2026-12-16
 
 Fixes from the first real runs of the stage 3 agent: plans now say where each step is, and the group's own city comes first.

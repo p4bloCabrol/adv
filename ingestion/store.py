@@ -139,6 +139,19 @@ def connect(path: str | None = None, *, across_threads: bool = False) -> sqlite3
     `across_threads` lets other threads use the connection: the agent runs its tools in a
     thread pool. Safe because this sqlite3 build is serialized (sqlite3.threadsafety == 3).
     """
+    connection = open_database(path, across_threads=across_threads)
+    connection.execute(SCHEMA)
+    for table in API_SCHEMA:
+        connection.execute(table)
+    if moved := migrate_dedupe_keys(connection):
+        log.info("%s rows saved with the old dedupe key were migrated", moved)
+    return connection
+
+
+def open_database(path: str | None = None, *, across_threads: bool = False) -> sqlite3.Connection:
+    """Open the database without touching the schema: for the API's per-request connections,
+    once connect() has prepared it at startup (found in review: every request ran the DDL
+    and the migration scan)."""
     path = path or os.environ.get("ADV_DB_PATH") or str(DEFAULT_DB_PATH)
     if path != ":memory:":
         if not Path(path).is_absolute():  # relative settings mean "relative to the repo"
@@ -148,11 +161,6 @@ def connect(path: str | None = None, *, across_threads: bool = False) -> sqlite3
         raise RuntimeError("this sqlite3 build can't share a connection across threads")
     connection = sqlite3.connect(path, check_same_thread=not across_threads)
     connection.row_factory = sqlite3.Row
-    connection.execute(SCHEMA)
-    for table in API_SCHEMA:
-        connection.execute(table)
-    if moved := migrate_dedupe_keys(connection):
-        log.info("%s rows saved with the old dedupe key were migrated", moved)
     return connection
 
 
@@ -298,19 +306,20 @@ def session_device(connection: sqlite3.Connection, session_id: str) -> str | Non
     return row["device_id"] if row else None
 
 
-def add_message(
-    connection: sqlite3.Connection, session_id: str, role: str, content: str, now: str
+def add_turn(
+    connection: sqlite3.Connection, session_id: str, request: str, answer: str, now: str
 ) -> None:
-    """Append one turn: role is 'user' (the request) or 'assistant' (a Recommendation as JSON)."""
-    with connection:  # one statement: two messages sent together can't get the same turn
-        connection.execute(
-            """
-            INSERT INTO messages (session_id, turn, role, content, created_at)
-            SELECT :id, COALESCE(MAX(turn), 0) + 1, :role, :content, :now
-            FROM messages WHERE session_id = :id
-            """,
-            {"id": session_id, "role": role, "content": content, "now": now},
-        )
+    """One request and its answer, stored together in one transaction (D-24)."""
+    with connection:
+        for role, content in (("user", request), ("assistant", answer)):
+            connection.execute(
+                """
+                INSERT INTO messages (session_id, turn, role, content, created_at)
+                SELECT :id, COALESCE(MAX(turn), 0) + 1, :role, :content, :now
+                FROM messages WHERE session_id = :id
+                """,
+                {"id": session_id, "role": role, "content": content, "now": now},
+            )
 
 
 def session_messages(connection: sqlite3.Connection, session_id: str) -> list[dict]:
@@ -356,7 +365,8 @@ def count_usage(
 def find_event(connection: sqlite3.Connection, event_id: str) -> dict | None:
     """One stored event by its event_id (the dedupe key), or None."""
     row = connection.execute(
-        "SELECT dedupe_key AS event_id, city, title, venue, address FROM events "
+        "SELECT dedupe_key AS event_id, city, title, venue, address, cost, price_text "
+        "FROM events "
         "WHERE dedupe_key = :id",
         {"id": event_id},
     ).fetchone()

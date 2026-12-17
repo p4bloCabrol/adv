@@ -19,7 +19,7 @@ from langchain_core.exceptions import ModelRefusalError
 
 from agent.guards import GATE_CLOSED, model_classifier, safeguards
 from agent.schemas import MAX_INTRO_CHARS, Kind, Plan, Recommendation, Risk
-from agent.tools import Returned, Where, make_tools
+from agent.tools import Returned, event_where, make_tools
 from ingestion import store
 from ingestion.extract import DEFAULT_MODEL
 from ingestion.models import City
@@ -174,9 +174,7 @@ def backed_by_history(connection: sqlite3.Connection, history: list[dict]) -> Re
         for step in (s for plan in earlier.plans for s in plan.steps if s.event_id):
             event = store.find_event(connection, step.event_id)
             if event is not None:
-                returned.events[step.event_id] = Where(
-                    event["venue"] or None, event["address"] or None, City(event["city"])
-                )
+                returned.events[step.event_id] = event_where(event)
     return returned
 
 
@@ -227,17 +225,29 @@ def _place(plan: Plan, returned: Returned, origin: City) -> Plan:
     steps = []
     for step in plan.steps:
         where = returned.events[step.event_id] if step.event_id else returned.places[step.place_id]
-        steps.append(
-            step.model_copy(
-                update={"venue": where.venue, "address": where.address, "city": where.city}
-            )
-        )
+        update = {"venue": where.venue, "address": where.address, "city": where.city}
+        if where.name:  # the tool's title or name, not the model's wording (found in review)
+            update["name"] = where.name
+        # An amount is kept only if it is one the agenda published for this event: Places
+        # gives no prices, so for a venue it would be the model's guess.
+        if step.approx_cost_ars not in where.prices:
+            update["approx_cost_ars"] = None
+        steps.append(step.model_copy(update=update))
     crosses = any(step.city is not None and step.city != origin for step in steps)
     against = list(plan.signals_against)
     if crosses:  # the crossing is the code's call: one signal, not the model's own words too
         against = [s for s in against if not _is_about_the_tunnel(s)] + [TUNNEL_SIGNAL]
+    wheres = [returned.events.get(s.event_id) or returned.places[s.place_id] for s in plan.steps]
+    all_free = all(where.free for where in wheres)  # only the agenda can say "free"
     return plan.model_copy(
-        update={"steps": steps, "crosses_tunnel": crosses, "signals_against": against}
+        update={
+            "steps": steps,
+            "crosses_tunnel": crosses,
+            "signals_against": against,
+            # Never the model's numbers: no tool gives a toll or prices; free is free.
+            "toll_ars": None,
+            "total_cost_ars": 0 if all_free else None,
+        }
     )
 
 

@@ -294,3 +294,21 @@ def test_listing_pages_that_link_back_are_fetched_once() -> None:
 
     walk(LISTINGS_ONLY, fetch)
     assert requested == [LISTINGS_ONLY.start_url, page_2, page_3]
+
+
+def test_event_pages_per_pass_are_capped_and_the_rest_logged(caplog) -> None:
+    # Found in review: a listing linking hundreds of event pages meant hundreds of requests
+    # and paid model calls in one pass.
+    capped = dataclasses.replace(PARANA, max_details=3)
+    links = "".join(f'<a href="/landingsagenda/e{n}">e{n}</a>' for n in range(5))
+    requested: list[str] = []
+    lost: list[str] = []
+
+    def fetch(url: str) -> str:
+        requested.append(url)
+        return links if url.endswith("/agenda") else "<p>evento</p>"
+
+    pages = walk(capped, fetch, on_skip=lost.append)
+    assert len(pages) == 3 and len(requested) == 1 + 3
+    assert lost == []  # not failures: they must not trip the "pages lost" alert
+    assert "2 event pages over the cap of 3 were not read" in caplog.text

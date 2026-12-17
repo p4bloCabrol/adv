@@ -6,6 +6,7 @@ Nothing from here is stored except place_id. The field mask decides the price of
 
 from __future__ import annotations
 
+import math
 import os
 
 import httpx
@@ -19,6 +20,7 @@ FIELD_MASK = ",".join(
         "id",
         "displayName",
         "formattedAddress",
+        "location",
         "googleMapsUri",
         "rating",
         "userRatingCount",
@@ -32,6 +34,7 @@ MAX_RESULTS = 5
 MAX_REVIEWS = 5
 MAX_REVIEW_CHARS = 300
 SEARCH_RADIUS_METERS = 8000.0
+CITY_RADIUS_KM = 15.0  # a place farther than this from both centers is dropped
 TIMEOUT_SECONDS = 15.0
 CITY_CENTERS = {
     City.PARANA: (-31.7319, -60.5238),
@@ -79,18 +82,31 @@ def search_text(query: str, city: City, client: httpx.Client | None = None) -> l
     return [_reduce(place) for place in found[:MAX_RESULTS]]
 
 
-def city_of(address: str | None) -> City | None:
-    """Paraná or Santa Fe, from the province at the end of a Google formatted address.
+def city_near(location: dict | None) -> City | None:
+    """Paraná or Santa Fe if the place is within CITY_RADIUS_KM of its center; else None.
 
-    The province, not the city name: a Santa Fe address can be on a street called Paraná.
+    By distance, not by the address text: short addresses ("Ruta 168 km 0, Santa Fe") have
+    no city part, and towns like Villa Paranacito contain the city's name (found in review).
+    The coordinates are only read here, never stored (D-06).
     """
-    parts = [part.strip().lower() for part in (address or "").split(",")]
-    provinces = parts[-3:]  # "..., E3100 Paraná, Entre Ríos, Argentina"
-    if any(p in ("entre ríos", "entre rios") for p in provinces):
-        return City.PARANA
-    if any(p == "santa fe" for p in provinces):
-        return City.SANTA_FE
+    if not location:
+        return None
+    try:
+        latitude, longitude = float(location["latitude"]), float(location["longitude"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    for city, (lat, lng) in CITY_CENTERS.items():
+        if _km(latitude, longitude, lat, lng) <= CITY_RADIUS_KM:
+            return city
     return None
+
+
+def _km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """Great-circle distance in km (haversine)."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * 6371 * math.asin(math.sqrt(a))
 
 
 def _reduce(place: dict) -> dict:
@@ -107,7 +123,7 @@ def _reduce(place: dict) -> dict:
         "place_id": place.get("id"),
         "name": (place.get("displayName") or {}).get("text"),
         "address": place.get("formattedAddress") or None,
-        "city": city_of(place.get("formattedAddress")),
+        "city": city_near(place.get("location")),
         "maps_url": place.get("googleMapsUri"),
         "rating": place.get("rating"),
         "rating_count": place.get("userRatingCount"),

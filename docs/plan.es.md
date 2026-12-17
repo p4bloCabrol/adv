@@ -324,6 +324,7 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
   - `search_places` llama a Text Search (New) con `httpx` (sin librería nueva), en español, para Argentina, con preferencia por un círculo alrededor de la ciudad, y como mucho 5 resultados.
   - Campos: id, nombre, dirección, link de Google Maps, puntaje, cantidad de opiniones, nivel de precio, horarios, apto para chicos y reseñas (elección de Pablo). El texto de las reseñas se recorta y llega al modelo como dato (D-18).
   - Como mucho 2 llamadas a Places por pedido, con un límite de llamadas a la herramienta. Además, Pablo pone una cuota diaria en Google Cloud, para que un error no dispare la cuenta.
+  - La máscara de campos también pide `location` (un campo Pro, debajo del nivel que ya se paga, así que no cuesta más). Se usa solo para saber si un lugar está a menos de 15 km del centro de Paraná o de Santa Fe, y si no, se descarta; nunca se guarda. Agregado el 17/12/2026: sacar la ciudad del texto de la dirección fallaba con direcciones cortas y con pueblos como Villa Paranacito.
   - De Places no se guarda nada salvo el `place_id` (D-06). Mostrar las reseñas con su autor y el crédito de Google Maps es tarea de la etapa 5.
   - `pytest` nunca llama a Places: las pruebas usan un transporte simulado.
 - **Descartado:** solo campos básicos (el agente no tendría con qué juzgar el riesgo); puntaje sin reseñas (US$ 5 más barato cada 1000, pero el riesgo se apoyaría en un número sin un porqué); el paquete `googlemaps` de Python (apunta a la API vieja, y `httpx` ya está).

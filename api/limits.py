@@ -55,25 +55,36 @@ class Limits:
         return f"device:{device_id}", f"ip:{ip_hash}"
 
     def admit(self, connection: sqlite3.Connection, who: tuple[str, str], day: str) -> str | None:
-        """Count this message and hold today's answer with plans for it; None means go ahead.
+        """Count this message, then say why it must be refused, or None if it may go ahead.
 
-        Each key is counted with one atomic statement that returns the new values, so
-        requests sent at the same time can't all slip under a limit. A request that goes
-        ahead holds a plans slot until release_plans: an answer without plans gives it back.
-        A refused message still counts.
+        Both keys are counted before checking either, so a refused message counts for the
+        IP too (found in review). Each count is one atomic statement that returns the new
+        value, so requests sent together can't all slip under the message limit.
+        This only checks the plans answer: hold_plans takes it once the stream starts.
         """
-        for key in who:
-            messages, _ = store.count_usage(connection, key, day, messages=1, plans=0)
+        counts = [store.count_usage(connection, key, day, messages=1, plans=0) for key in who]
+        for messages, plans in counts:
+            if self.plans and plans >= self.plans:
+                return PLANS_USED
             if self.messages and messages > self.messages:
                 return TOO_MANY_MESSAGES
+        return None
+
+    def hold_plans(self, connection: sqlite3.Connection, who: tuple[str, str], day: str) -> bool:
+        """Take today's answer with plans for the request starting now; False if it's gone.
+
+        Called when the stream starts, not on admission, so a request that never starts
+        streaming (a dependency failed, the client left first) can't keep the slot (found
+        in review). Given back with release_plans unless the answer had plans.
+        """
         held = []
         for key in who:
             _, plans = store.count_usage(connection, key, day, messages=0, plans=1)
             held.append(key)
             if self.plans and plans > self.plans:
                 self._give_back(connection, held, day)
-                return PLANS_USED
-        return None
+                return False
+        return True
 
     def release_plans(self, connection: sqlite3.Connection, who: tuple[str, str], day: str) -> None:
         """The request ended without plans (a question, out of scope, an error): free its slot."""

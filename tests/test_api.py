@@ -303,10 +303,10 @@ def test_a_place_step_keeps_only_its_place_id(client, db, script) -> None:
     store.create_session(
         db, "11111111-1111-1111-1111-111111111111", "device-aaaa-1111", NOW.isoformat()
     )
-    store.add_message(
+    store.add_turn(
         db,
         "11111111-1111-1111-1111-111111111111",
-        "assistant",
+        "sábado",
         rec.model_dump_json(),
         NOW.isoformat(),
     )
@@ -446,15 +446,14 @@ def test_the_api_refuses_to_start_with_bad_limits(monkeypatch) -> None:
 
 def test_the_real_dependencies(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("ADV_DB_PATH", str(tmp_path / "api.db"))
-    main.app.state.connection = None
-    try:
-        request = type("Request", (), {"app": main.app})()
-        connection = main.get_connection(request)
-        assert main.get_connection(request) is connection  # one connection for the app
-        assert (tmp_path / "api.db").exists()
-    finally:
-        main.app.state.connection.close()
-        main.app.state.connection = None
+    first, second = main.get_connection(), main.get_connection()
+    one, two = next(first), next(second)
+    assert one is not two  # found in review: one connection per request, not one shared
+    assert (tmp_path / "api.db").exists()
+    for dependency in (first, second):
+        dependency.close()  # what FastAPI does after the response is sent
+    with pytest.raises(sqlite3.ProgrammingError):
+        one.execute("SELECT 1")  # closed
     assert main.get_classifier() is None and main.get_places_client() is None
     assert main.get_now().tzinfo is LOCAL_TZ
 
@@ -474,13 +473,63 @@ def test_export_openapi_writes_the_schema(tmp_path, monkeypatch, capsys) -> None
 
 def test_requests_sent_together_get_one_plans_answer_at_most(db, limits) -> None:
     # Found in review: plans were counted only after the agent ended, so parallel chats
-    # all got through. Now each admitted request holds the slot until it ends.
+    # all got through. The slot is held while a stream runs, and given back without plans.
     who = limits["value"].who("device-aaaa-1111", "testclient")
-    first = limits["value"].admit(db, who, "2026-12-17")
-    second = limits["value"].admit(db, who, "2026-12-17")  # sent before the first ended
-    assert (first, second) == (None, PLANS_USED)
-    limits["value"].release_plans(db, who, "2026-12-17")  # the first ended without plans
     assert limits["value"].admit(db, who, "2026-12-17") is None
+    assert limits["value"].admit(db, who, "2026-12-17") is None  # admission doesn't hold it
+    assert limits["value"].hold_plans(db, who, "2026-12-17") is True
+    assert limits["value"].hold_plans(db, who, "2026-12-17") is False  # the other stream
+    limits["value"].release_plans(db, who, "2026-12-17")  # the first ended without plans
+    assert limits["value"].hold_plans(db, who, "2026-12-17") is True
+
+
+def test_a_request_whose_stream_never_starts_keeps_no_plans_slot(client, db, script, limits):
+    # Found in review: the slot was taken on admission, so a dependency failing after it,
+    # or a client leaving before the stream started, used up the day's plans answer.
+    def broken_model():
+        raise RuntimeError("ADV_MODEL is wrong")
+
+    main.app.dependency_overrides[main.get_model] = broken_model
+    with pytest.raises(RuntimeError):
+        chat(client, "sábado, 2 adultos")
+    main.app.dependency_overrides[main.get_model] = script
+    script.turns.append(plans_turns(db))
+    assert chat(client, "sábado, 2 adultos")[1][-1]["recommendation"]["kind"] == "plans"
+
+
+def test_a_failed_request_leaves_no_lone_message_in_the_history(client, db, script) -> None:
+    # Found in review: the user message was stored before the agent ran, so after a failure
+    # the next turn reached the agent with two user messages in a row.
+    script.turns.append(question_turns())
+    _, first = chat(client, "el sábado")
+    session_id = first[-1]["session_id"]
+    script.turns.append([])  # the agent fails
+    assert chat(client, "somos 2", session_id=session_id)[1][-1]["type"] == "error"
+    assert [m["role"] for m in store.session_messages(db, session_id)] == ["user", "assistant"]
+
+
+def test_the_agent_gets_only_whole_turns() -> None:
+    from api.main import complete_turns
+
+    def turn(role, n):
+        return {"role": role, "content": str(n)}
+
+    # A lone user message (left by a failure before this fix) and a window cut on an answer.
+    messages = [
+        turn("assistant", 0),
+        turn("user", 1),
+        turn("user", 2),
+        turn("assistant", 2),
+        turn("user", 3),
+        turn("assistant", 3),
+        turn("user", 4),
+    ]
+    assert complete_turns(messages) == [
+        turn("user", 2),
+        turn("assistant", 2),
+        turn("user", 3),
+        turn("assistant", 3),
+    ]
 
 
 def test_a_failed_chat_gives_its_plans_slot_back(client, db, script) -> None:
@@ -535,9 +584,15 @@ def test_messages_in_a_session_get_their_own_turns(db) -> None:
     # Found in review: MAX(turn)+1 then INSERT could give two messages the same turn.
     session = "22222222-2222-2222-2222-222222222222"
     store.create_session(db, session, "device-aaaa-1111", "t")
-    for _ in range(3):
-        store.add_message(db, session, "user", "hola", "t")
-    assert [r[0] for r in db.execute("SELECT turn FROM messages ORDER BY turn")] == [1, 2, 3]
+    for _ in range(2):
+        store.add_turn(db, session, "hola", "respuesta", "t")
+    rows = db.execute("SELECT turn, role FROM messages ORDER BY turn").fetchall()
+    assert [tuple(r) for r in rows] == [
+        (1, "user"),
+        (2, "assistant"),
+        (3, "user"),
+        (4, "assistant"),
+    ]
 
 
 def test_only_the_last_turns_reach_the_agent(client, db, script, limits) -> None:
@@ -593,18 +648,21 @@ def test_the_generic_title_of_a_plan_with_google_places(day, title) -> None:
 
 
 def test_leaving_mid_stream_gives_the_plans_slot_back(db, script, limits) -> None:
-    # Found in review: a client that disconnects closes the generator with GeneratorExit,
-    # which `except Exception` missed, so the day's only plans answer was lost.
-    from api.main import ChatContext, ChatRequest, chat
+    # Found in review, twice: the stream's own finally ran late, on a closed connection,
+    # when the client left. The slot is now given back by a request-scoped dependency that
+    # FastAPI closes after the response, with the connection still open.
+    from api.main import ChatContext, ChatRequest, chat, hold_for_request
 
     who = limits["value"].who("device-aaaa-1111", "testclient")
-    assert limits["value"].admit(db, who, "2026-12-17") is None  # holds today's plans slot
     store.create_session(db, "33333333-3333-3333-3333-333333333333", "device-aaaa-1111", "t")
     context = ChatContext("33333333-3333-3333-3333-333333333333", [], who, "2026-12-17")
     script.turns.append(plans_turns(db))
+    dependency = hold_for_request(context, db, limits["value"])
+    hold = next(dependency)
     stream = chat(
         ChatRequest(message="sábado, 2 adultos"),
         context,
+        hold,
         db,
         NOW,
         limits["value"],
@@ -612,6 +670,18 @@ def test_leaving_mid_stream_gives_the_plans_slot_back(db, script, limits) -> Non
         lambda text: True,
         None,
     )
-    assert next(stream).type == "progress"
-    stream.close()  # the client went away before the answer
-    assert limits["value"].admit(db, who, "2026-12-17") is None  # the slot is free again
+    assert next(stream).type == "progress"  # the stream holds today's plans slot now
+    assert limits["value"].hold_plans(db, who, "2026-12-17") is False
+    del stream  # the client left: FastAPI never closes the stream
+    dependency.close()  # but it does close the request's dependencies
+    assert limits["value"].hold_plans(db, who, "2026-12-17") is True  # free again
+
+
+def test_a_message_refused_for_the_device_still_counts_for_the_ip(db) -> None:
+    # Found in review: admission stopped at the device key, so refused messages never
+    # reached the IP counter, and a new device ID on the same IP started fresh.
+    limits = Limits(messages=1, plans=0, salt="test-salt")
+    device, ip = limits.who("device-aaaa-1111", "198.51.100.7")
+    assert limits.admit(db, (device, ip), "2026-12-17") is None
+    assert limits.admit(db, (device, ip), "2026-12-17") == TOO_MANY_MESSAGES
+    assert store.usage_today(db, ip, "2026-12-17")[0] == 2

@@ -49,3 +49,4 @@ One file per decision. The decision log in [plan.en.md](../plan.en.md) and [plan
 | [D-24](D-24-api-and-sessions.md) | The API: FastAPI with its built-in SSE, sessions in our own tables | accepted |
 | [D-25](D-25-daily-limit.md) | Per-person daily limit (D-18 layer 4) | accepted |
 | [D-26](D-26-web-app.md) | The web app: plain CSS, a hand-written PWA, Google Maps Embed for the map | accepted |
+| [D-27](D-27-share-a-plan.md) | Share a plan: as text through the phone's share menu, then as an image | accepted |

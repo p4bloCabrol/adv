@@ -39,7 +39,7 @@ cd web && npm install && npm run build
 | 2. Event ingestion | done | 0.2.1 |
 | 3. Minimal console agent | done | 0.3.1 |
 | 4. API | done | 0.4.0 |
-| 5. Web app | done | 0.5.1 |
+| 5. Web app | done | 0.5.2 |
 | 6. Outing memory | | 0.6.0 |
 | 7. Agent evaluation | | 0.7.0 |
 | 8. Published demo | | 1.0.0 |

@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/) as described in [D-11](docs/decisions/D-11-branches-and-semver.md): `0.N.0` closes stage N, and `1.0.0` is the published demo.
 
+## [0.5.2] - 2026-12-17
+
+Share a plan as text (D-27).
+
+### Added
+- A "Compartir" button on each plan and on the confirmation screen. It sends a text with the plan's day, its steps (time, where, cost), the summary and a Google Maps link with the route.
+- It uses the phone's share menu when there is one, else it copies the text. Over plain HTTP, where neither exists, it shows the text with a "Copiar" button.
+- No Google Places content goes into the text: Places steps point to the Maps link, which opens them by their ID.
+
 ## [0.5.1] - 2026-12-17
 
 Fixes found by reviewing the API and the agent while building the web app.

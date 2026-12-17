@@ -1,11 +1,12 @@
 import type { Plan, Profile } from '../api/client'
 import { planSummary, riskLabel, tunnelNotice } from '../lib/format'
+import { ShareButton } from './ShareButton'
 import { Steps } from './Steps'
 
 export function PlanCard({
   plan,
   rank,
-  origin,
+  profile,
   chosen,
   busy,
   onChoose,
@@ -13,13 +14,13 @@ export function PlanCard({
 }: {
   plan: Plan
   rank: number
-  origin: Profile['origin_city']
+  profile: Profile
   chosen: boolean
   busy: boolean
   onChoose: () => void
   onChange: () => void
 }) {
-  const tunnel = tunnelNotice(plan, origin)
+  const tunnel = tunnelNotice(plan, profile.origin_city)
   return (
     <article className="plan">
       <header className="plan-head">
@@ -59,6 +60,7 @@ export function PlanCard({
         <button type="button" className="secondary" onClick={onChange}>
           Cambiar algo
         </button>
+        <ShareButton plan={plan} profile={profile} className="tertiary" />
       </div>
     </article>
   )

@@ -377,6 +377,17 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 - **Descartado:** Tailwind (una dependencia y su configuración para dos o tres pantallas); `vite-plugin-pwa` (una dependencia para dos archivos cortos); Leaflet con OpenStreetMap (los términos de Google prohíben mostrar ahí contenido de Places, y los eventos necesitarían geocodificación); la Maps JavaScript API (paga después de 10.000 cargas por mes, y Embed alcanza).
 - **Se revisa si:** la app pasa de unas pocas pantallas, o el mapa necesita ser interactivo más allá de lo que da Embed.
 
+### D-27 · Compartir un plan: como texto con el menú de compartir del teléfono, después como imagen
+- **Contexto:** Pablo pidió mandar un plan por WhatsApp o redes. Revisado el 17/12/2026: la Web Share API (`navigator.share`) abre el menú de compartir del teléfono, pero ella y la Clipboard API solo existen sobre HTTPS o en `localhost`; las Google Maps URLs (`https://www.google.com/maps/dir/?api=1…`) abren un recorrido en Google Maps sin clave y sin costo; el contenido de Places mostrado sin un mapa de Google necesita el crédito de Google Maps (D-22).
+- **Decisión:**
+  - Cada tarjeta de plan y la pantalla de confirmación tienen un botón "Compartir". Arma un mensaje de texto: el título, el día y el momento del día, cada paso (hora, nombre, dónde, costo), el resumen y un link de Google Maps con el recorrido.
+  - Usa `navigator.share` cuando el navegador lo tiene. Si no, copia el texto con la Clipboard API. Sin ninguna de las dos (HTTP en la red local), muestra el texto con un botón "Copiar" que usa `document.execCommand('copy')`, obsoleto pero la única copia que funciona ahí; si el navegador lo rechaza, el texto se copia a mano. Cerrar el menú de compartir no hace nada.
+  - El contenido de Google Places queda en la app y en el mapa de Google: un paso de Places va al texto solo con su hora, su costo y "Lugar en el link de Google Maps" (ni siquiera la línea del modelo sobre él, escrita con datos de Places), y el link de Maps abre el lugar por su `place_id` (D-06, D-22). Nada va al servidor, y no se agrega ninguna librería.
+  - Primero el texto, en su propio PR. Después la imagen, en otro: una tarjeta dibujada con canvas y compartida como archivo. La imagen muestra solo datos de la agenda; los pasos de Places apuntan al link de Maps.
+  - Un link que muestre una tarjeta de vista previa al pegarlo necesita el sitio publicado y una página por plan, así que espera a la etapa 8.
+- **Descartado:** una librería para compartir (Web Share viene en el navegador); un link `wa.me` (solo WhatsApp).
+- **Se revisa si:** los planes tienen una página pública (etapa 8).
+
 ### Pendiente de decidir
 - ~~Qué modelo usar para el agente y cuál para la extracción.~~ Decidido en D-17.
 - Dónde se hace el deploy de la API y de la web (etapa 8). La base está decidida en D-19.

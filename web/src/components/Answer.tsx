@@ -79,7 +79,7 @@ export function Answer({
                 key={index}
                 plan={plan}
                 rank={index + 1}
-                origin={profile.origin_city}
+                profile={profile}
                 chosen={chosen === index}
                 busy={busy || (chosen !== null && chosen !== index)}
                 onChoose={() => choose(index)}

@@ -1,5 +1,6 @@
 import type { Plan, Profile } from '../api/client'
 import { dayLabel, planSummary, tunnelNotice } from '../lib/format'
+import { ShareButton } from './ShareButton'
 import { Steps } from './Steps'
 
 /** "Vamos con este plan" was saved: the chosen plan, on its own screen. */
@@ -27,6 +28,7 @@ export function Confirmation({
         ¡Listo, quedó guardado! Después de la salida te pregunto cómo les fue, así ajusto las
         próximas recomendaciones para tu grupo.
       </p>
+      <ShareButton plan={plan} profile={profile} />
       <button type="button" className="primary" onClick={onBack}>
         Volver al chat
       </button>

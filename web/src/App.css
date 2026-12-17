@@ -299,6 +299,48 @@
   color: var(--ink);
 }
 
+/* Share a plan (D-27): under the two main buttons; the text box spans the whole card */
+.tertiary {
+  grid-column: 1 / -1;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: var(--cyan-ink);
+  font-weight: 700;
+}
+.share-box {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--cyan-soft);
+  color: var(--cyan-ink);
+  font-weight: 700;
+}
+.share-hint {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.share-text {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font: inherit;
+  font-size: 0.85rem;
+  resize: vertical;
+}
+
 /* Map */
 .maps {
   display: flex;

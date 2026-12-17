@@ -362,6 +362,20 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 - **Descartado:** `slowapi` (pocas versiones en dos años, y guarda los contadores fuera de nuestra base); un límite solo por IP (una oficina o una escuela entera comparte una IP).
 - **Se revisa si:** la gente necesita más de una búsqueda por día, o los contadores muestran abuso.
 
+### D-26 · La web: CSS propio, una PWA escrita a mano, Google Maps Embed para el mapa
+- **Contexto:** la etapa 5 arma la web instalable a partir del diseño, sobre la API de la etapa 4. Revisado el 17/12/2026: la Maps Embed API es gratis y sin límite de uso y tiene un modo `directions` que acepta place IDs y direcciones; los términos de Google prohíben mostrar contenido de Places sobre un mapa que no sea de Google (3.2.3(e)); `EventSource` no puede mandar un POST; `crypto.randomUUID` solo existe sobre HTTPS.
+- **Decisión:**
+  - React + Vite como en D-02, con CSS propio y los colores de la marca como variables de CSS. Sin framework de CSS.
+  - Dos herramientas: `vitest` (dependencia de desarrollo) para la lógica no visual de la web (el lector del stream del chat, los formatos, la URL del mapa), y `openapi-typescript` (con versión fija vía `npx`, sin instalarlo: necesita TypeScript 5 y la web usa 7) para generar los tipos de la API desde `docs/api/openapi.json`, así la web no puede desalinearse de la API sin que falle la compilación; el CI controla que el archivo generado esté al día.
+  - `POST /chat` se lee con `fetch` y un lector de stream. Si la conexión falla antes del primer evento, el cliente reintenta una vez.
+  - El identificador de dispositivo (D-24) sale de `crypto.getRandomValues` y vive en `localStorage`, así también funciona sobre HTTP en la red local.
+  - La PWA es un `manifest.webmanifest` escrito a mano y un service worker chico que guarda la app, nunca la API. Los íconos son el logo "VA" en SVG.
+  - La vista "Mapa" es un Google Maps Embed en modo `directions` por plan, con los `place_id` de sus pasos y las direcciones de la agenda. Necesita su propia clave de navegador, `VITE_GOOGLE_MAPS_EMBED_KEY`, restringida a la Maps Embed API y al sitio; la clave de Places nunca sale del servidor. Los pasos con datos de Google muestran el crédito "Google Maps" (D-22); nunca se muestran reseñas textuales.
+  - La conversación se guarda en `localStorage` hasta el fin del día, así al volver a abrir la app se puede retomar; primero pregunta si seguir o empezar de nuevo. El plan guardado con "Vamos con este plan" queda con ella, así no se puede guardar dos veces. Los nombres de lugares de Google quedan en el propio dispositivo del usuario como mucho ese día; el servidor sigue sin guardar nada de Google salvo el `place_id` (D-06). Se revisa cuando haya sesiones reales (cuentas).
+  - Durante el desarrollo, Vite pasa `/api` a la API local y se sirve en la red local para el teléfono; CORS queda para el deploy (etapa 8).
+- **Descartado:** Tailwind (una dependencia y su configuración para dos o tres pantallas); `vite-plugin-pwa` (una dependencia para dos archivos cortos); Leaflet con OpenStreetMap (los términos de Google prohíben mostrar ahí contenido de Places, y los eventos necesitarían geocodificación); la Maps JavaScript API (paga después de 10.000 cargas por mes, y Embed alcanza).
+- **Se revisa si:** la app pasa de unas pocas pantallas, o el mapa necesita ser interactivo más allá de lo que da Embed.
+
 ### Pendiente de decidir
 - ~~Qué modelo usar para el agente y cuál para la extracción.~~ Decidido en D-17.
 - Dónde se hace el deploy de la API y de la web (etapa 8). La base está decidida en D-19.

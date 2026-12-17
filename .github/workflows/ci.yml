@@ -41,3 +41,10 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run build
+      - run: npm test
+      - run: npm run lint
+      # The web's API types must match docs/api/openapi.json (D-26).
+      - name: API types are up to date
+        run: |
+          npm run types
+          git diff --exit-code src/api/schema.d.ts

@@ -27,6 +27,9 @@
 - `uv run pytest --cov --cov-report=term-missing`: Python tests with branch coverage (fake model only, no paid calls). Python 3.12, managed by uv.
 - `uv run ruff check .` and `uv run ruff format --check .`: Python lint and format.
 - `cd web && npm run build`: type-check and build the web app.
+- `cd web && npm test` and `npm run lint`: web unit tests (Vitest) and lint.
+- `cd web && npm run dev -- --host`: the web app, also on the LAN for the phone; it proxies `/api` to the local API.
+- `cd web && npm run types`: regenerate the web's API types after any API change (CI checks them).
 - `uv run python -m ingestion.run`: the daily ingestion pass (real sites, real model). One visit per site per day (D-14): it skips sites already visited today, even if that visit failed (the alert says why); `--force` visits again, on purpose only.
 - `uv run python -m agent.cli "sábado a la tarde, 2 adultos y 2 chicos"`: the console agent (real model and Google Places: costs a few cents per run, run by hand).
 - `uv run uvicorn api.main:app --reload`: the API on http://127.0.0.1:8000, docs at `/docs` (real model and Places when chatting).

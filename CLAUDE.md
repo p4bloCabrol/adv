@@ -29,6 +29,8 @@
 - `cd web && npm run build`: type-check and build the web app.
 - `uv run python -m ingestion.run`: the daily ingestion pass (real sites, real model). One visit per site per day (D-14): it skips sites already visited today, even if that visit failed (the alert says why); `--force` visits again, on purpose only.
 - `uv run python -m agent.cli "sábado a la tarde, 2 adultos y 2 chicos"`: the console agent (real model and Google Places: costs a few cents per run, run by hand).
+- `uv run uvicorn api.main:app --reload`: the API on http://127.0.0.1:8000, docs at `/docs` (real model and Places when chatting).
+- `uv run python -m api.export_openapi`: rewrites `docs/api/openapi.json` after any API change (a test checks it).
 - `uv run python -m evals.extraction`: extraction eval with the real model (costs money: run by hand).
 - Never run `mutmut` locally: it needs `fork()` and hangs Windows. It runs on GitHub Actions: add the label `mutation` to a PR, or run the `mutation` workflow by hand.
 - Python packages live at the repo root (no `src/`), so the plan's `python -m ingestion.run`-style commands work as written.

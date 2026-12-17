@@ -1,9 +1,19 @@
 # api/
 
-FastAPI service between the web app and the agent (D-02).
+FastAPI service between the web app and the agent (stage 4, D-02, D-24).
 
-- `POST /chat`: streams the agent's answer over SSE, with a `session_id`.
-- `POST /outings/{id}/result`: logs how an outing went.
-- `GET /history`: past outings.
+| Module | What it does |
+|---|---|
+| `main.py` | The app and its endpoints. Dependencies (database, model, clock, Places client, limits) can be replaced, so tests use fakes. |
+| `models.py` | Request, response and SSE event models. Their descriptions become the OpenAPI docs. |
+| `limits.py` | The per-person daily limit (D-25): per device and per IP; the IP is stored only as a salted hash. |
+| `export_openapi.py` | Writes `docs/api/openapi.json`; a test fails while it is out of date. |
 
-Docs are FastAPI's OpenAPI at `/docs` and `/redoc`, enabled in every environment and exported to `docs/api/openapi.json` (D-12). Stage 4.
+Endpoints (every request carries an `X-Device-Id` header, a random ID the web app keeps on the device; it is not authentication):
+
+- `POST /chat`: streams Server-Sent Events: `progress` while the agent calls its tools, then `answer` (the `Recommendation` and the `session_id` for the next message) or `error`.
+- `POST /outings`: "Vamos con este plan": saves one plan of the latest answer as an outing.
+- `POST /outings/{id}/result`: "¿Cómo les fue?": logs how it went.
+- `GET /history`: this device's outings with their results.
+
+Run it: `uv run uvicorn api.main:app --reload`. Docs at `/docs` and `/redoc`, always on (D-12).

@@ -1,0 +1,1173 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "¿A dónde vamos? API",
+    "description": "Outing plans in Paraná and Santa Fe, ranked by the risk of the outing going badly. Every request carries an `X-Device-Id` header: a random ID the web app keeps on the device. It groups a person's chats, outings and daily limit; it is not authentication.",
+    "version": "0.4.0"
+  },
+  "paths": {
+    "/chat": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Ask for outing plans",
+        "description": "Streams Server-Sent Events. Each `data:` line is one JSON object with a `type`:\n\n- `progress` (`ProgressEvent`): the agent called a tool; show `label` meanwhile.\n- `answer` (`AnswerEvent`): the last event; holds the `Recommendation` (plans, a question, or out of scope) and the `session_id` to send with the next message.\n- `error` (`ErrorEvent`): the last event when the agent could not answer.\n\nLimits per person and day (D-25): a few messages and one answer with plans; past them the request gets 429 before any event is sent.",
+        "operationId": "chat_chat_post",
+        "parameters": [
+          {
+            "name": "X-Device-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{8,64}$",
+              "description": "A random ID the web app keeps on the device (8 to 64 letters, digits, -).",
+              "title": "X-Device-Id"
+            },
+            "description": "A random ID the web app keeps on the device (8 to 64 letters, digits, -)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "string",
+                      "contentMediaType": "application/json",
+                      "contentSchema": {
+                        "oneOf": [
+                          {
+                            "$ref": "#/components/schemas/ProgressEvent"
+                          },
+                          {
+                            "$ref": "#/components/schemas/AnswerEvent"
+                          },
+                          {
+                            "$ref": "#/components/schemas/ErrorEvent"
+                          }
+                        ],
+                        "discriminator": {
+                          "propertyName": "type",
+                          "mapping": {
+                            "progress": "#/components/schemas/ProgressEvent",
+                            "answer": "#/components/schemas/AnswerEvent",
+                            "error": "#/components/schemas/ErrorEvent"
+                          }
+                        },
+                        "title": "Streamitem Chat Chat Post"
+                      }
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The session_id is not this device's.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Today's limit is used up (D-25).",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/outings": {
+      "post": {
+        "tags": [
+          "outings"
+        ],
+        "summary": "Choose a plan (\"Vamos con este plan\")",
+        "description": "Saves one plan of the latest answer in a chat as an outing, so how it went can be logged later. The plan comes from the stored answer, never from the request. From Google only `place_id` is stored (D-06).",
+        "operationId": "choose_plan_outings_post",
+        "parameters": [
+          {
+            "name": "X-Device-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{8,64}$",
+              "description": "A random ID the web app keeps on the device (8 to 64 letters, digits, -).",
+              "title": "X-Device-Id"
+            },
+            "description": "A random ID the web app keeps on the device (8 to 64 letters, digits, -)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outing"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such chat or plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/outings/{outing_id}/result": {
+      "post": {
+        "tags": [
+          "outings"
+        ],
+        "summary": "Log how an outing went (\"¿Cómo les fue?\")",
+        "description": "Logging again replaces the earlier result (D-10).",
+        "operationId": "log_result_outings__outing_id__result_post",
+        "parameters": [
+          {
+            "name": "outing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f-]{36}$",
+              "description": "The outing's ID.",
+              "title": "Outing Id"
+            },
+            "description": "The outing's ID."
+          },
+          {
+            "name": "X-Device-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{8,64}$",
+              "description": "A random ID the web app keeps on the device (8 to 64 letters, digits, -).",
+              "title": "X-Device-Id"
+            },
+            "description": "A random ID the web app keeps on the device (8 to 64 letters, digits, -)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResultRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoggedResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such outing on this device.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/history": {
+      "get": {
+        "tags": [
+          "outings"
+        ],
+        "summary": "Past outings",
+        "description": "This device's outings, newest first, each with its result once logged.",
+        "operationId": "history_history_get",
+        "parameters": [
+          {
+            "name": "X-Device-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{8,64}$",
+              "description": "A random ID the web app keeps on the device (8 to 64 letters, digits, -).",
+              "title": "X-Device-Id"
+            },
+            "description": "A random ID the web app keeps on the device (8 to 64 letters, digits, -)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HistoryEntry"
+                  },
+                  "title": "Response History History Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AnswerEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "answer",
+            "title": "Type",
+            "default": "answer"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id",
+            "description": "Send it back with the next message of this chat."
+          },
+          "recommendation": {
+            "$ref": "#/components/schemas/Recommendation",
+            "description": "Plans, a question, or out of scope."
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "recommendation"
+        ],
+        "title": "AnswerEvent",
+        "description": "The last event of a successful request."
+      },
+      "ChatRequest": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Message",
+            "description": "What the outing is like, in the user's words (Spanish)."
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f-]{36}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id",
+            "description": "The session_id from an earlier answer, to continue that conversation. Leave empty to start a new one."
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "ChatRequest"
+      },
+      "City": {
+        "type": "string",
+        "enum": [
+          "parana",
+          "santa_fe"
+        ],
+        "title": "City"
+      },
+      "Cost": {
+        "type": "string",
+        "enum": [
+          "free",
+          "pay_what_you_want",
+          "paid",
+          "unknown"
+        ],
+        "title": "Cost"
+      },
+      "ErrorEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "error",
+            "title": "Type",
+            "default": "error"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "A fixed message in Spanish to show the user."
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "ErrorEvent",
+        "description": "The last event when the agent could not answer."
+      },
+      "ErrorMessage": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "What went wrong, in Spanish when the user should see it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorMessage"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HistoryEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "The outing's ID, for logging how it went."
+          },
+          "day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day",
+            "description": "The outing's date as YYYY-MM-DD, if known."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "The plan's title."
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/OutingStep"
+            },
+            "type": "array",
+            "title": "Steps",
+            "description": "The plan's steps, in order."
+          },
+          "chosen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Chosen At",
+            "description": "When the plan was chosen."
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoggedResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How it went, once logged."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "day",
+          "title",
+          "steps",
+          "chosen_at",
+          "result"
+        ],
+        "title": "HistoryEntry"
+      },
+      "Kind": {
+        "type": "string",
+        "enum": [
+          "plans",
+          "question",
+          "out_of_scope"
+        ],
+        "title": "Kind"
+      },
+      "LoggedResult": {
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/Result",
+            "description": "How it went."
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            },
+            "type": "array",
+            "title": "Reasons",
+            "description": "What mattered most."
+          },
+          "spend_per_person_ars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spend Per Person Ars",
+            "description": "Actual spend per person, in pesos."
+          },
+          "logged_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Logged At",
+            "description": "When it was logged."
+          }
+        },
+        "type": "object",
+        "required": [
+          "result",
+          "reasons",
+          "spend_per_person_ars",
+          "logged_at"
+        ],
+        "title": "LoggedResult"
+      },
+      "Outing": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "The outing's ID, for logging how it went."
+          },
+          "day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day",
+            "description": "The outing's date as YYYY-MM-DD, if known."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "The plan's title."
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/OutingStep"
+            },
+            "type": "array",
+            "title": "Steps",
+            "description": "The plan's steps, in order."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "day",
+          "title",
+          "steps"
+        ],
+        "title": "Outing"
+      },
+      "OutingRequest": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}$",
+            "title": "Session Id",
+            "description": "The chat where the plan was offered."
+          },
+          "plan_index": {
+            "type": "integer",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Plan Index",
+            "description": "Which plan of the latest answer: 0 is the first (lowest risk)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "plan_index"
+        ],
+        "title": "OutingRequest"
+      },
+      "OutingStep": {
+        "properties": {
+          "time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time",
+            "description": "Start time as HH:MM, if known."
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Cost",
+            "description": "free, pay_what_you_want, paid or unknown."
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id",
+            "description": "The event, when the step is an event."
+          },
+          "event_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Title",
+            "description": "The event's title, from our own agenda data."
+          },
+          "place_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Id",
+            "description": "The Google place, when the step is a venue. Nothing else from Google is stored (D-06): fetch details on demand."
+          }
+        },
+        "type": "object",
+        "required": [
+          "time",
+          "cost",
+          "event_id",
+          "event_title",
+          "place_id"
+        ],
+        "title": "OutingStep"
+      },
+      "Plan": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "Short plan title in Spanish."
+          },
+          "risk": {
+            "$ref": "#/components/schemas/Risk",
+            "description": "Risk of the outing going badly: low, medium or high."
+          },
+          "signals_for": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Signals For",
+            "description": "Short reasons that lower the risk, each traceable to a review, a venue fact or an event fact returned by a tool."
+          },
+          "signals_against": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Signals Against",
+            "description": "Short reasons that raise the risk, traceable the same way."
+          },
+          "explanation": {
+            "type": "string",
+            "title": "Explanation",
+            "description": "One or two sentences in Spanish on why this plan."
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes",
+            "description": "Approximate total duration in minutes, if it can be told."
+          },
+          "total_cost_ars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost Ars",
+            "description": "Total in pesos, only if every paid step has a price."
+          },
+          "crosses_tunnel": {
+            "type": "boolean",
+            "title": "Crosses Tunnel",
+            "description": "Filled in by the code (D-23): true when a step is in the other city.",
+            "default": false
+          },
+          "toll_ars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Toll Ars",
+            "description": "Tunnel toll in pesos, only if a tool gave it. Else null."
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "type": "array",
+            "title": "Steps",
+            "description": "1 to 3 steps, in order."
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "risk",
+          "signals_for",
+          "signals_against",
+          "explanation",
+          "steps"
+        ],
+        "title": "Plan",
+        "description": "One outing: 1 to 3 steps, with the risk of it going badly (clavarse)."
+      },
+      "Profile": {
+        "properties": {
+          "adults": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adults",
+            "description": "Number of adults, if stated."
+          },
+          "kids_ages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Kids Ages",
+            "description": "Age of each child, if stated. For '2 chicos' with no ages, leave empty and set kids instead."
+          },
+          "kids": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kids",
+            "description": "Number of children, if stated."
+          },
+          "day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day",
+            "description": "The outing's date as YYYY-MM-DD, resolved from the request."
+          },
+          "time_slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Slot",
+            "description": "Time of day in the user's words, e.g. 'a la tarde'."
+          },
+          "origin_city": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/City"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "City the group starts from, if the request says it. If it doesn't, leave null: the code sets Paraná and marks it as assumed (D-23)."
+          },
+          "origin_city_assumed": {
+            "type": "boolean",
+            "title": "Origin City Assumed",
+            "description": "Filled in by the code: true when the request named no city and Paraná was assumed, so the app can show it and the user can correct it (D-23).",
+            "default": false
+          },
+          "transport": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transport",
+            "description": "How they move (car, bus, on foot), if stated."
+          },
+          "budget_cap_ars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Cap Ars",
+            "description": "Maximum spend in Argentine pesos for the whole group, only if the user gave a number. 'Bajo presupuesto' alone is not a number: leave null."
+          }
+        },
+        "type": "object",
+        "title": "Profile",
+        "description": "What the agent understood about the group. Shown as chips above the plans."
+      },
+      "ProgressEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "progress",
+            "title": "Type",
+            "default": "progress"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool",
+            "description": "The tool the agent called, e.g. search_events."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "What to show the user meanwhile, in Spanish."
+          }
+        },
+        "type": "object",
+        "required": [
+          "tool",
+          "label"
+        ],
+        "title": "ProgressEvent",
+        "description": "Sent while the agent works: one per tool call."
+      },
+      "Reason": {
+        "type": "string",
+        "enum": [
+          "wait",
+          "noise",
+          "price",
+          "nothing_for_kids",
+          "service",
+          "food"
+        ],
+        "title": "Reason"
+      },
+      "Recommendation": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/Kind",
+            "description": "'plans' when recommending, 'question' when the group or the day is missing, 'out_of_scope' when the request is not an outing in Paraná or Santa Fe."
+          },
+          "intro": {
+            "type": "string",
+            "title": "Intro",
+            "description": "One short sentence in Spanish for the chat bubble, at most 200 characters."
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question",
+            "description": "Only when kind is 'question': what to ask, in Spanish."
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Profile",
+            "description": "What was understood about the group."
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/Plan"
+            },
+            "type": "array",
+            "title": "Plans",
+            "description": "1 to 3 plans when kind is 'plans', ordered from lowest risk; else empty."
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "intro"
+        ],
+        "title": "Recommendation",
+        "description": "The whole answer: plans, a question when a key fact is missing, or out of scope."
+      },
+      "Result": {
+        "type": "string",
+        "enum": [
+          "great",
+          "ok",
+          "bad"
+        ],
+        "title": "Result"
+      },
+      "ResultRequest": {
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/Result",
+            "description": "great (salió bárbaro), ok (zafó) or bad (nos clavamos)."
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Reasons",
+            "description": "What mattered most, several at once."
+          },
+          "spend_per_person_ars": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spend Per Person Ars",
+            "description": "Actual spend per person, in pesos."
+          }
+        },
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "title": "ResultRequest"
+      },
+      "Risk": {
+        "type": "string",
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "title": "Risk"
+      },
+      "Step": {
+        "properties": {
+          "time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time",
+            "description": "Start time as HH:MM, if known."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Event title or venue name, as the tool returned it."
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "One short line on what they will do there."
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Cost",
+            "description": "Cost class: free, pay_what_you_want, paid or unknown."
+          },
+          "approx_cost_ars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approx Cost Ars",
+            "description": "Approximate cost in pesos, only if a tool gave a price. Never guessed."
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue",
+            "description": "Filled in by the code from the tool result (D-23): leave null."
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address",
+            "description": "Filled in by the code from the tool result (D-23): leave null."
+          },
+          "city": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/City"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Filled in by the code from the tool result (D-23): leave null."
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id",
+            "description": "The event_id from search_events, when the step is an event."
+          },
+          "place_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Id",
+            "description": "The place_id from search_places, when the step is a venue."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "detail",
+          "cost"
+        ],
+        "title": "Step",
+        "description": "One stop of a plan: an event from search_events or a venue from search_places."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

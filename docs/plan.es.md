@@ -276,7 +276,7 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
   1. **Control de tema:** un middleware `before_agent` le pide a Haiku que clasifique el pedido (una salida en Paraná o Santa Fe, o no). Los pedidos fuera de tema reciben una respuesta fija y terminan ahí, sin correr el agente ni llamar a herramientas.
   2. **Respuesta atada al esquema:** el agente solo puede devolver una `Recommendation` (planes, una pregunta o fuera de tema). El único texto libre es una introducción corta con largo máximo (D-03).
   3. **Topes por pedido:** `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`, un largo máximo para el mensaje del usuario y un `max_tokens` acotado.
-  4. **Límites en la API (etapa 4):** pedidos por sesión e IP, y un tope de gasto mensual en la consola de Anthropic.
+  4. **Límites en la API (etapa 4):** pedidos por dispositivo e IP por día (D-25), y un tope de gasto mensual en la consola de Anthropic.
   5. **El texto rastreado es un dato:** el texto de los eventos llega al modelo marcado como contenido de un evento, y las herramientas solo devuelven campos del esquema, nunca texto suelto.
   - Si el filtro de seguridad de Anthropic rechaza un pedido (`stop_reason: "refusal"`; Haiku no tiene respaldo automático), el usuario recibe la misma respuesta fija.
 - **Descartado:** confiar solo en el prompt del sistema (fácil de esquivar); un servicio de moderación externo (otra dependencia para un problema que cubre el control de tema).
@@ -338,6 +338,29 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
   - El cruce del túnel lo decide el código según las ciudades de los pasos (`crosses_tunnel`, en los dos sentidos). Suma una señal en contra, y los planes en la ciudad del grupo se ordenan antes que los del plan B, y después por riesgo.
 - **Descartado:** buscar en Google Places el lugar de los eventos (una segunda fuente puede no coincidir con la agenda, cuesta una llamada por evento, y la agenda ya tiene la dirección); preguntar la ciudad en cada pedido (una pregunta más en casi todos los pedidos, cuando la mayoría de los usuarios está en Paraná).
 - **Se revisa si:** los usuarios de Santa Fe pasan a ser mayoría, o una fuente deja de publicar direcciones.
+
+### D-24 · La API: FastAPI con su SSE incorporado, sesiones en tablas propias
+- **Contexto:** la etapa 4 necesita una API HTTP entre la web y el agente: un chat que muestre el avance, sesiones para que el agente recuerde qué preguntó, y salidas para registrar cómo les fue (D-10). Revisado el 16/12/2026: FastAPI trae Server-Sent Events (`fastapi.sse`) desde la 0.135 (la última es la 0.168), con eventos tipados como modelos de Pydantic. El checkpointer de LangGraph guarda las conversaciones en tablas propias y necesita un paquete por cada base de datos.
+- **Decisión:**
+  - `fastapi` (≥ 0.135, por `fastapi.sse.EventSourceResponse`) y `uvicorn` para correrla.
+  - `POST /chat` manda eventos SSE tipados: `progress` (cada herramienta que llama el agente), después `answer` (con `session_id` y la `Recommendation`) o `error`.
+  - La conversación vive en tablas propias, `sessions` y `messages`, en `store.py`, con SQL portable (D-19). Cada turno le pasa al agente los turnos anteriores.
+  - `POST /outings` guarda el plan elegido ("Vamos con este plan"): título, día, y el `event_id` o `place_id`, la hora y el costo de cada paso. De Google, nada salvo el `place_id` (D-06). `POST /outings/{id}/result` registra el resultado (bárbaro, zafó, nos clavamos), los motivos del diseño y el gasto real por persona; `GET /history` lista las salidas con su resultado.
+  - Un plan con algún paso de Google Places se guarda sin las palabras del modelo sobre él (título, explicación, señales): solo los IDs, horas y costos de sus pasos, su riesgo y un título genérico ("Salida del 19/12"). Esas palabras repiten puntajes y reseñas, y las opiniones cambian, así que quedarían viejas; el lugar se vuelve a consultar cuando hace falta. Los planes hechos solo con eventos de nuestra agenda se guardan completos.
+  - No hay cuentas (fuera de alcance): la web manda un identificador de dispositivo al azar en un encabezado, que alcanza para agrupar las salidas y los límites de una persona. No es autenticación.
+- **Descartado:** `sse-starlette` (FastAPI ya trae SSE); el checkpointer de LangGraph (tablas propias fuera de `store.py`, contra D-19, y otro paquete para Postgres); guardar las conversaciones en memoria (se pierden en cada reinicio).
+- **Se revisa si:** la web necesita cuentas, o una conversación no entra en un pedido.
+
+### D-25 · Límite diario por persona (capa 4 de D-18)
+- **Contexto:** la demo publicada llama a un modelo pago y a Google Places para cualquiera que tenga el link. Pablo no la va a mantener como servicio: con una búsqueda por persona por día alcanza para mostrarla.
+- **Decisión:**
+  - Por día, como mucho 10 mensajes y 1 respuesta con planes. Una vez dada la respuesta con planes, el resto del día recibe `429` con un mensaje fijo en español. Las preguntas y las respuestas fuera de tema cuentan solo para los 10.
+  - A una persona se la cuenta por identificador de dispositivo y por IP, por separado: si cualquiera de los dos llega al límite, se bloquea. La IP se guarda solo como hash con sal (`ADV_IP_SALT`). Confiar en `X-Forwarded-For` queda para el deploy (etapa 8), detrás de un proxy conocido.
+  - `ADV_DAILY_MESSAGES` (10) y `ADV_DAILY_PLANS` (1) son configuración; `0` es sin límite, para trabajar en local.
+  - Los contadores viven en una tabla `usage` en `store.py`, así pasan a Supabase con el resto (D-19).
+  - El tope de gasto mensual se pone en la consola de Anthropic (D-18).
+- **Descartado:** `slowapi` (pocas versiones en dos años, y guarda los contadores fuera de nuestra base); un límite solo por IP (una oficina o una escuela entera comparte una IP).
+- **Se revisa si:** la gente necesita más de una búsqueda por día, o los contadores muestran abuso.
 
 ### Pendiente de decidir
 - ~~Qué modelo usar para el agente y cuál para la extracción.~~ Decidido en D-17.

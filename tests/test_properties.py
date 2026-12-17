@@ -248,3 +248,29 @@ def test_addresses_match_on_the_street_whatever_follows_the_first_comma(
         {**venue, "address": f"Racedo 250, {after_b}"},
     )
     assert not same_place({**venue, "address": "Racedo 250"}, {**venue, "address": "Racedo 2500"})
+
+
+# --- Stage 4: the daily limit (D-25) ---
+
+
+@given(st.lists(st.booleans(), max_size=25), st.integers(0, 4), st.integers(0, 2))
+def test_never_more_admitted_than_the_limits_allow(gets_plans: list, messages: int, plans: int):
+    from api.limits import Limits
+    from ingestion import store
+
+    limits = Limits(messages=messages, plans=plans, salt="x")
+    connection = store.connect(":memory:")
+    who = limits.who("device-aaaa-1111", "198.51.100.7")
+    admitted = plans_given = 0
+    for with_plans in gets_plans:  # each request is answered with plans or not
+        if limits.admit(connection, who, "2026-12-17") is None:
+            admitted += 1
+            if with_plans:  # the slot admit held is used
+                plans_given += 1
+            else:  # a question or out of scope gives the slot back
+                limits.release_plans(connection, who, "2026-12-17")
+    connection.close()
+    if messages:
+        assert admitted <= messages
+    if plans:
+        assert plans_given <= plans

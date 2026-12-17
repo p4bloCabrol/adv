@@ -1,17 +1,19 @@
 [project]
 name = "adonde-vamos"
-version = "0.3.1"
+version = "0.4.0"
 description = "Outing plans for Paraná and Santa Fe from a natural-language request (AI engineering PoC)."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "anthropic>=2.20.0",
     "beautifulsoup4>=4.15.0",
+    "fastapi>=0.135",
     "httpx>=0.29.0",
     "langchain>=1.6.0",
     "langchain-anthropic>=1.9.1",
     "pydantic>=2.14.4",
     "tzdata>=2026.6",
+    "uvicorn>=0.58.0",
 ]
 
 [dependency-groups]
@@ -45,10 +47,10 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.coverage.run]
 branch = true
-source = ["ingestion", "agent", "evals"]
+source = ["ingestion", "agent", "api", "evals"]
 
 [tool.mutmut]
 # Runs on GitHub Actions only (mutmut needs fork(); it hangs on native Windows).
-source_paths = ["ingestion/", "agent/"]
+source_paths = ["ingestion/", "agent/", "api/"]
 # Tests also import these packages; mutmut copies only tests/ by default.
-also_copy = ["evals/", "api/"]
+also_copy = ["evals/", "docs/"]

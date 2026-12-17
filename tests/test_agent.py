@@ -663,3 +663,16 @@ def test_an_empty_stored_address_reaches_the_user_as_null(db) -> None:
     search_events, _ = make_tools(db, NOW, returned)
     search_events.invoke({"date_from": "2026-12-19", "date_to": "2026-12-19"})
     assert list(returned.events.values()) == [Where(None, None, City.PARANA)]
+
+
+def test_the_prompt_leaves_an_unstated_city_for_the_code_to_mark_as_assumed() -> None:
+    # Found in the stage 5 run: the prompt told the model to write "parana" for a request
+    # with no city, so origin_city_assumed was never true and the app never offered
+    # "Desde Paraná · cambiar" (D-23). The schema already said to leave it null.
+    from agent.core import SYSTEM_PROMPT
+    from agent.schemas import Profile
+
+    prompt = " ".join(SYSTEM_PROMPT.split())  # wording, not line breaks
+    assert "leave profile.origin_city null" in prompt
+    assert 'set profile.origin_city to "parana"' not in prompt
+    assert "leave null" in Profile.model_fields["origin_city"].description

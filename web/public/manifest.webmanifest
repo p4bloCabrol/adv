@@ -1,0 +1,15 @@
+{
+  "name": "a dónde vamos?",
+  "short_name": "a dónde vamos",
+  "description": "Planes para salir en Paraná y Santa Fe, ordenados por el riesgo de clavarse.",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f3f4f6",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

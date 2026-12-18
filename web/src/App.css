@@ -42,6 +42,7 @@
 
 /* Chat */
 .chat {
+  outline: none; /* focused by code when a screen closes */
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -436,7 +437,8 @@
   font-size: 0.85rem;
   font-weight: 600;
 }
-.confirmation-title {
+.screen-title {
+  outline: none; /* focused by code when a screen opens, not by the user */
   margin: 0;
   font-size: 1.6rem;
   line-height: 1.2;
@@ -461,5 +463,135 @@
 .resume-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* "¿Cómo les fue?" (D-28): result, a map of aspects, spend */
+.how-did-it-go {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 16px 32px;
+}
+.section-title {
+  margin: 8px 0 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.results {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 84px;
+  padding: 10px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 700;
+}
+.result-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.result-great .result-dot {
+  background: var(--cyan);
+}
+.result-ok .result-dot {
+  background: var(--muted);
+}
+.result-bad .result-dot {
+  background: var(--magenta);
+}
+.result[aria-checked='true'] {
+  border-color: var(--ink-soft);
+  background: var(--ink-soft);
+  color: var(--surface);
+}
+.aspects {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.aspect {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  font-weight: 600;
+}
+.aspect + .aspect {
+  border-top: 1px solid var(--line);
+}
+.feelings {
+  display: flex;
+  gap: 6px;
+}
+.feeling {
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  font-size: 1.25rem;
+  line-height: 1;
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.feeling[aria-checked='true'] {
+  filter: none;
+  opacity: 1;
+}
+.feeling-liked[aria-checked='true'] {
+  border-color: var(--cyan);
+  background: var(--cyan-soft);
+}
+.feeling-neutral[aria-checked='true'] {
+  border-color: var(--muted);
+  background: var(--background);
+}
+.feeling-hated[aria-checked='true'] {
+  border-color: var(--pink-ink);
+  background: var(--pink-soft);
+}
+.spend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.spend input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  outline: none;
+}
+.how-did-it-go > .muted {
+  margin: 0;
+}
+.how-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
   gap: 8px;
 }

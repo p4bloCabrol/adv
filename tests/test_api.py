@@ -351,22 +351,58 @@ def test_logging_a_result_shows_in_the_history(client, db, script) -> None:
     url = f"/outings/{outing['id']}/result"
     first = client.post(
         url,
-        json={"result": "bad", "reasons": ["wait", "wait", "noise"], "spend_per_person_ars": 5000},
+        json={
+            "result": "bad",
+            "aspects": {"wait": "hated", "food": "liked", "weather": "neutral"},
+            "spend_per_person_ars": 5000,
+        },
         headers=DEVICE,
     )
-    assert first.status_code == 200 and first.json()["reasons"] == ["wait", "noise"]
+    assert first.status_code == 200
+    assert first.json()["aspects"] == {"wait": "hated", "food": "liked", "weather": "neutral"}
+    [entry] = client.get("/history", headers=DEVICE).json()
+    assert entry["result"]["aspects"] == {"wait": "hated", "food": "liked", "weather": "neutral"}
     client.post(url, json={"result": "ok"}, headers=DEVICE)  # logging again replaces it
 
     [entry] = client.get("/history", headers=DEVICE).json()
     assert (entry["id"], entry["title"]) == (outing["id"], "Títeres")
-    assert (entry["result"]["result"], entry["result"]["reasons"]) == ("ok", [])
+    assert (entry["result"]["result"], entry["result"]["aspects"]) == ("ok", {})
+
+
+def test_the_agent_reads_this_device_outings_and_no_other(
+    client, db, script, limits, monkeypatch
+) -> None:
+    """D-28: /chat hands the agent the device's outing log, never another device's."""
+    limits["value"] = Limits(messages=10, plans=5, salt="test-salt")
+    _, outing = chosen(client, db, script)
+    client.post(
+        f"/outings/{outing['id']}/result",
+        json={"result": "bad", "aspects": {"wait": "hated"}},
+        headers=DEVICE,
+    )
+    seen: list = []
+    real = main.stream_recommendation
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs["outings"])
+        yield from real(*args, **kwargs)
+
+    monkeypatch.setattr(main, "stream_recommendation", spy)
+    for headers in (DEVICE, OTHER_DEVICE):
+        script.turns.append(question_turns())
+        chat(client, "sábado", headers=headers)
+
+    mine, theirs = seen
+    assert [(o["id"], o["result"]["result"]) for o in mine] == [(outing["id"], "bad")]
+    assert theirs == []
 
 
 @pytest.mark.parametrize(
     "body",
     [
         {"result": "regular"},
-        {"result": "great", "reasons": ["weather"]},
+        {"result": "great", "aspects": {"mood": "liked"}},
+        {"result": "great", "aspects": {"wait": "so-so"}},
         {"result": "great", "spend_per_person_ars": -1},
     ],
 )
@@ -655,7 +691,9 @@ def test_leaving_mid_stream_gives_the_plans_slot_back(db, script, limits) -> Non
 
     who = limits["value"].who("device-aaaa-1111", "testclient")
     store.create_session(db, "33333333-3333-3333-3333-333333333333", "device-aaaa-1111", "t")
-    context = ChatContext("33333333-3333-3333-3333-333333333333", [], who, "2026-12-17")
+    context = ChatContext(
+        "33333333-3333-3333-3333-333333333333", [], who, "2026-12-17", "device-aaaa-1111"
+    )
     script.turns.append(plans_turns(db))
     dependency = hold_for_request(context, db, limits["value"])
     hold = next(dependency)

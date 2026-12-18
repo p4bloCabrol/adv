@@ -30,6 +30,11 @@ class FakeModel(GenericFakeChatModel):
         return self
 
 
+def tools_by_name(*args, **kwargs) -> dict:
+    """make_tools(...) by tool name, so a test doesn't depend on the tools' order."""
+    return {tool.name: tool for tool in make_tools(*args, **kwargs)}
+
+
 def scripted(*messages: AIMessage) -> FakeModel:
     return FakeModel(messages=iter(messages))
 
@@ -255,7 +260,7 @@ def test_search_events_caps_results_and_the_date_window(db) -> None:
 
 def test_search_events_records_what_it_returned(db) -> None:
     returned = Returned()
-    search_events, _ = make_tools(db, NOW, returned)
+    search_events = tools_by_name(db, NOW, returned)["search_events"]
     search_events.invoke({"date_from": "2026-12-19", "date_to": "2026-12-19"})
     assert returned.events == {
         titeres_id(db): Where(
@@ -333,7 +338,7 @@ def test_places_errors_and_a_missing_key_raise_places_error(monkeypatch) -> None
 def test_the_places_tool_tells_the_model_when_places_is_down(db, monkeypatch) -> None:
     monkeypatch.delenv("GOOGLE_PLACES_API_KEY", raising=False)
     returned = Returned()
-    _, search_places = make_tools(db, NOW, returned, places_client())
+    search_places = tools_by_name(db, NOW, returned, places_client())["search_places"]
     reply = search_places.invoke({"query": "x", "city": "parana"})
     assert "not available" in reply and returned.places == {}
 
@@ -627,9 +632,9 @@ def test_a_place_outside_both_cities_is_dropped(db, monkeypatch) -> None:
         )
 
     returned = Returned()
-    _, search_places = make_tools(
+    search_places = tools_by_name(
         db, NOW, returned, httpx.Client(transport=httpx.MockTransport(handler))
-    )
+    )["search_places"]
     found = search_places.invoke({"query": "heladería", "city": "santa_fe"})
     assert found == [] and returned.places == {}  # neither shown to the model nor citable
 
@@ -674,7 +679,7 @@ def test_the_profile_says_when_parana_was_assumed(stated, assumed) -> None:
 def test_an_empty_stored_address_reaches_the_user_as_null(db) -> None:
     db.execute("UPDATE events SET address = '', venue = ''")
     returned = Returned()
-    search_events, _ = make_tools(db, NOW, returned)
+    search_events = tools_by_name(db, NOW, returned)["search_events"]
     search_events.invoke({"date_from": "2026-12-19", "date_to": "2026-12-19"})
     assert list(returned.events.values()) == [
         Where(None, None, City.PARANA, "Títeres en el parque", free=True)

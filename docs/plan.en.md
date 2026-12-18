@@ -96,7 +96,7 @@ The reference screens are in `docs/design/`. The web app (stage 5) and the schem
 ### "¿Cómo les fue?" screen (how did it go?)
 - Context at the top: day · plan name.
 - **Result**, pick one: Salió bárbaro / great (cyan) · Zafó / it was OK (gray) · Nos clavamos / it went badly (magenta).
-- **¿Qué pesó más? (what mattered most)**, several at once: Espera (wait), Ruido (noise), Precio (price), Nada para los chicos (nothing for the kids), Atención (service), Comida (food).
+- ~~**¿Qué pesó más? (what mattered most)**, several at once.~~ Replaced by a map of aspects (D-28): Espera (wait), Lugar (place), Comida (food), Ruido (noise), Precio (price), Atención (service), Para los chicos (for the kids) and Clima (weather), each "me gustó" (liked), "neutro" (neutral) or "lo odié" (hated), or left blank.
 - **Actual spend per person**, in $.
 - **"O contalo en un audio" (or tell it in a voice note):** audio needs transcription, which is not in the plan. A new decision must be written before implementing it (otherwise it stays out of the PoC).
 - "Guardar" (save) button, magenta.
@@ -133,7 +133,7 @@ Claude Code builds the app one stage at a time: each stage is a branch and a PR,
    - Installable on the phone (manifest and service worker). Brand colors and logo.
    - **Done when:** the request → plans → pick a plan flow works on the phone against the local API.
 6. **Outing memory.**
-   - "¿Cómo les fue?" screen and tools `log_outing` and `outing_history`. The agent checks the history before recommending and mentions it if it changes the recommendation.
+   - "¿Cómo les fue?" screen, which logs the result, and the `outing_history` tool, which reads it (D-28). The agent checks the history before recommending and mentions it if it changes the recommendation.
    - **Done when:** a test case shows that after logging "nos clavamos por la espera" (it went badly because of the wait) at a venue, that venue drops out of low risk.
 7. **Agent evaluation.**
    - 10 to 15 requests with expectations checked by code (validation section). One command: `uv run python -m evals.agent`.
@@ -390,6 +390,35 @@ Each decision records why it was chosen and how we'll know if it was a mistake. 
 - **Discarded:** a sharing library (Web Share is built into the browser); a `wa.me` link (WhatsApp only).
 - **Status (2026-12-18): hidden until the app is published and has logins.** Testing the image showed that Google's terms forbid taking Places content out of the service: they bar resharing it, copying business names or addresses, and creating content based on it (Maps Platform Terms 3.2.3(a) and (c)). So a shared text or image can't name a Places venue, and even the model's title is written from Places data. The way the terms allow is a link to the plan in our app, where the content is shown inside the service; that needs the published site, saved plans and logins. The "Compartir" button is removed from the screens and a test keeps it out. Its share and copy mechanism stays (`shareOrCopy`, `copyFromBox` in `web/src/lib/share.ts`, and `ShareButton.tsx`) for then; the message itself must be redone, because the model's title can name a Places venue.
 - **Revisit when:** the app is published and has logins.
+
+### D-28 · Outing memory: the screen logs, the agent reads, code enforces
+- **Context:** stage 6 (D-10). The API from stage 4 already saves outings and their results. Pablo asked for a map of how each aspect went ("me gustó / neutro / lo odié", not stars) in place of the design's "¿Qué pesó más?" list.
+- **Decision:**
+  - **Logging:** only from the "¿Cómo les fue?" screen, through the API. There is no `log_outing` tool, so the model never writes to the database (D-18).
+  - **What is logged:** the overall result (salió bárbaro / zafó / nos clavamos), then a map of 8 aspects, each "me gustó", "neutro" or "lo odié", any of them blank: Espera, Lugar, Comida, Ruido, Precio, Atención, Para los chicos and Clima. Then the actual spend per person. Results logged earlier with the reasons list are migrated: each reason becomes "lo odié" in its aspect.
+  - **Reading:** the `outing_history` tool gives the device's logged outings, newest first, at most 10: day, result, aspects in Spanish, spend and steps. A Places step goes as its `place_id`, since nothing else from Google is stored (D-06); an event step as its title, venue and city from our agenda. Search results at a venue the group logged also carry `last_outing` ("nos clavamos: la espera"), so the model sees it where it chooses (found running it with the real model).
+  - **Enforced in code** after the model's answer, like the other checks in D-23:
+    - a plan with a step at a venue whose latest result was "nos clavamos" gets at least medium risk, and a signal against: "La última vez se clavaron en {lugar}", with the aspects they hated;
+    - "salió bárbaro" adds a signal for: "La última vez les fue bárbaro en {lugar}";
+    - "zafó" adds a signal against only if they hated some aspect: "La última vez en {lugar} no les gustó: {aspectos}";
+    - Clima is logged but never counted against a venue;
+    - once the log speaks for a venue of the plan, the model's own signals about earlier outings are dropped from that plan, so it isn't said twice;
+    - the latest visit is the outing whose day came last; an agenda event with no venue counts as its own venue;
+    - the per-request call limits (D-18) grow by one each for the `outing_history` call: 7 tool calls and 9 model calls;
+    - the plans are ranked again.
+  - **Same venue:** a Places step by `place_id`; an event step by venue and city, without accents or case, so another event at the same venue counts.
+  - **When the screen is offered:** on opening the app, if an outing's day has passed with no result, a banner asks "¿Cómo les fue en {plan}?", with "Contar" and "Ahora no" (hidden until the next day).
+- **Discarded:** `log_outing` in the chat (the topic gate would have to let those messages in, and the model would write to the database); stars (Pablo: a three-level feeling per aspect says where it hurt); the voice note in the design (needs transcription and its own decision).
+- **Revisit if:** results logged in the chat are needed, or one device is shared by several groups.
+
+### D-29 · Web interaction tests: Testing Library on jsdom
+- **Context:** the web's tests render components to HTML (`react-dom/server`, D-26), so they check what a screen shows but not what tapping or typing does. Stage 6 added a screen with choices, keyboard handling and focus, and a review found bugs only interaction shows ("+" on that screen, focus lost). Checked on 2026-12-18: `@testing-library/react` 16.3 supports React 19; it needs `@testing-library/dom` 10; `jsdom` 31 runs on the Node 22 in use.
+- **Decision:**
+  - Three dev dependencies: `jsdom` (a browser in Node), `@testing-library/react` and its required `@testing-library/dom`. Taps and keys go through `fireEvent`, which comes with them; no `user-event`.
+  - Vitest stays on the `node` environment; only interaction tests opt in to jsdom, with `// @vitest-environment jsdom` at the top of the file. Pure logic tests stay fast.
+  - Interaction tests query the screen the way a person finds things: by role and name ("Guardar", "Espera: Lo odié"), not by CSS class.
+- **Discarded:** `@testing-library/user-event` (closer to a real user, but `fireEvent` covers taps and arrow keys here, and it is one more dependency); `happy-dom` (faster, but less complete than jsdom for focus and ARIA); Playwright or another browser runner (a real browser, but heavy for a few screens; the manual phone test covers the real browser).
+- **Revisit if:** the tests need real typing behavior (IME, selection) or a real browser.
 
 ### Pending decisions
 - ~~Which model to use for the agent and which for extraction.~~ Decided in D-17.

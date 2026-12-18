@@ -47,7 +47,11 @@ log = logging.getLogger("api")
 load_env()
 
 HISTORY_TURNS = 6  # earlier turns the agent sees: enough for a question and its answer
-PROGRESS_LABELS = {"search_events": "Buscando eventos", "search_places": "Buscando lugares"}
+PROGRESS_LABELS = {
+    "search_events": "Buscando eventos",
+    "search_places": "Buscando lugares",
+    "outing_history": "Revisando salidas anteriores",
+}
 AGENT_FAILED = "No pude armar la respuesta. Probá de nuevo en un rato."
 NOT_FOUND_SESSION = "No encontré esa conversación."
 NOT_FOUND_PLAN = "No hay un plan con ese número en esta conversación."
@@ -138,6 +142,7 @@ class ChatContext:
     history: list[dict]
     who: tuple[str, str]
     day: str
+    device_id: str
 
 
 def admit_chat(
@@ -161,7 +166,7 @@ def admit_chat(
     if body.session_id is None:
         store.create_session(connection, session_id, device_id, now.isoformat())
     history = complete_turns(store.session_messages(connection, session_id))[-HISTORY_TURNS:]
-    return ChatContext(session_id, history, who, day)
+    return ChatContext(session_id, history, who, day, device_id)
 
 
 @dataclass
@@ -251,6 +256,8 @@ def chat(
             history=context.history,
             classify=classify,
             places_client=places_client,
+            # How this device's earlier outings went (D-28): the agent reads, code enforces.
+            outings=store.device_history(connection, context.device_id),
         ):
             if kind == "progress":
                 yield ProgressEvent(tool=value, label=PROGRESS_LABELS.get(value, "Pensando"))
@@ -394,18 +401,17 @@ def log_result(
 ) -> LoggedResult:
     if store.outing_device(connection, outing_id) != device_id:
         raise HTTPException(404, NOT_FOUND_OUTING)
-    reasons = list(dict.fromkeys(body.reasons))  # each reason once
     store.save_result(
         connection,
         outing_id,
         body.result.value,
-        [r.value for r in reasons],
+        {aspect.value: feeling.value for aspect, feeling in body.aspects.items()},
         body.spend_per_person_ars,
         now.isoformat(),
     )
     return LoggedResult(
         result=body.result,
-        reasons=reasons,
+        aspects=body.aspects,
         spend_per_person_ars=body.spend_per_person_ars,
         logged_at=now,
     )

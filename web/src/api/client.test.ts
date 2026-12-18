@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError, NETWORK_FAILED, REQUEST_FAILED, chooseOuting, streamChat } from './client'
+import { ApiError, NETWORK_FAILED, REQUEST_FAILED, chooseOuting, getHistory, logResult, streamChat } from './client'
 
 const progress = { type: 'progress', tool: 'search_events', label: 'Buscando eventos' }
 const answer = { type: 'answer', session_id: 's1', recommendation: { kind: 'question' } }
@@ -131,5 +131,34 @@ describe('chooseOuting', () => {
     )
     const down = (async () => { throw new TypeError('offline') }) as typeof fetch
     await expect(chooseOuting('s1', 0, 'web-device', down)).rejects.toEqual(new ApiError(0, NETWORK_FAILED))
+  })
+})
+
+describe('outing history and results (D-28)', () => {
+  it('reads the history with a GET as this device, and logs a result with a POST', async () => {
+    const calls: { url: string; init: RequestInit }[] = []
+    const fake = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init })
+      return Response.json(init.method === 'GET' ? [] : { result: 'bad' })
+    }) as typeof fetch
+
+    expect(await getHistory('web-device', fake)).toEqual([])
+    await logResult('o 1', { result: 'bad', aspects: { wait: 'hated' }, spend_per_person_ars: 5000 }, 'web-device', fake)
+
+    expect(calls[0].url).toBe('/api/history')
+    expect(calls[0].init).toMatchObject({ method: 'GET', headers: { 'X-Device-Id': 'web-device' } })
+    expect(calls[0].init.body).toBeUndefined()
+    expect(calls[1].url).toBe('/api/outings/o%201/result')
+    expect(calls[1].init.method).toBe('POST')
+    expect(JSON.parse(calls[1].init.body as string)).toEqual({
+      result: 'bad', aspects: { wait: 'hated' }, spend_per_person_ars: 5000,
+    })
+  })
+
+  it('shows the API message when a result is refused', async () => {
+    const gone = (async () => Response.json({ detail: 'No encontré esa salida.' }, { status: 404 })) as typeof fetch
+    await expect(logResult('o1', { result: 'ok' }, 'web-device', gone)).rejects.toEqual(
+      new ApiError(404, 'No encontré esa salida.'),
+    )
   })
 })

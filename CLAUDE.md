@@ -45,7 +45,16 @@
 - Every bug found with real data or in review leaves a test that fails without the fix.
 - Pure functions with many possible inputs get a property test (`hypothesis`) in `tests/test_properties.py`.
 - Coverage is a map of blind spots, not a target. Mutation testing (`mutmut`, on CI) proves them: write tests that kill surviving mutants.
+- Every web component (`web/src/components/`) has a test: what it shows, rendered with `react-dom/server`, and, if it reacts to taps, keys or focus, an interaction test on jsdom (D-29). `web/src/components/rules.test.ts` enforces it in CI.
 - Rules grow from evidence: add one when a mistake repeats, not in advance.
+
+## Reuse (D-20)
+
+Rules from stage 6 (2026-12-18), where a helper that already existed was written again and repeated blocks were found by Pablo, not by the review.
+
+- Before writing a function, component or query, search the repo for one that already does it (`grep` the idea, not just the name) and reuse or extend it.
+- Code repeated in two places becomes one shared piece: a component in `web/src/components/`, a function in the Python module it belongs to.
+- Sharing doesn't mean extracting trivial functions just to test them (see Testing).
 
 ## Before a PR (D-20)
 
@@ -59,6 +68,7 @@
 - `main` holds releases only: a PR from `dev`, then a `vX.Y.Z` tag and a GitHub release.
 - Stage PRs into `dev` are squash-merged; release PRs into `main` use a merge commit. Never rebase-merge (the ruleset forbids it).
 - Versioning: `0.N.0` when stage N closes, patch versions for fixes, `1.0.0` with the published demo.
+- When a stage closes, before its release, audit the whole repo (not just the diff) against the rules in force in `CLAUDE.md` and `REVIEW.md`: rules grow, and older code isn't re-checked by diff reviews. Fix what it finds or list it in the release PR.
 - Release steps: (1) a `release-X.Y.Z` branch from `dev` that bumps `pyproject.toml` and `web/package.json`, updates the README status table and adds a `CHANGELOG.md` entry, squash-merged into `dev`; (2) a PR from `dev` to `main`, merged with a merge commit; (3) tag `vX.Y.Z` on `main` and a GitHub release with the changelog entry as notes.
 - When squash-merging, clean up the commit body that GitHub pre-fills (no stale commit lists, no `Co-authored-by` lines).
 - **Never add AI attribution** (`Co-Authored-By: Claude…`, "Generated with Claude Code") to commits or PRs.

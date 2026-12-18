@@ -2,9 +2,9 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/) as described in [D-11](docs/decisions/D-11-branches-and-semver.md): `0.N.0` closes stage N, and `1.0.0` is the published demo.
 
-## [Unreleased]
+## [0.6.0] - 2026-12-18
 
-Stage 6: outing memory (D-28).
+Stage 6: outing memory (D-28). After an outing the group says how it went, and the next recommendation takes it into account. Also hides plan sharing (D-27) and includes the stage-close audit of the whole repo.
 
 ### Added
 - The "¿Cómo les fue?" screen. When an outing's day has passed, the app asks how it went: the overall result (salió bárbaro, zafó, nos clavamos), how each aspect went (espera, lugar, comida, ruido, precio, atención, para los chicos, clima: me gustó, neutro or lo odié) and the spend per person.

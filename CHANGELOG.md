@@ -4,7 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+Stage 6: outing memory (D-28).
+
+### Added
+- The "¿Cómo les fue?" screen. When an outing's day has passed, the app asks how it went: the overall result (salió bárbaro, zafó, nos clavamos), how each aspect went (espera, lugar, comida, ruido, precio, atención, para los chicos, clima: me gustó, neutro or lo odié) and the spend per person.
+- The agent reads the group's log before recommending (`outing_history`), and search results at a venue they logged say how it went.
+- A venue where the group "se clavó" never comes back as low risk, and the plan says why ("La última vez se clavaron en … : la espera"). Enforced in code, not left to the model.
+
 ### Changed
+- `POST /outings/{id}/result` takes a map of `aspects` in place of the `reasons` list. Results logged before are migrated.
+- The web's repeated pieces are shared components (`Bubble`, `ErrorNotice`, `ScreenTitle`, `Choices`, `Ask`). Choices work from the keyboard (one Tab stop, arrow keys) and a new screen opens with focus on its title.
+- Web interaction tests on jsdom with Testing Library (D-29). Every component has a test, and a test in CI fails if one doesn't.
 - The "Compartir" button is hidden until the app is published and has logins (D-27). Google's terms don't allow taking Places content out of the app, and even the plan's title can name a Places venue. The way they allow is a link to the plan inside the app, which needs the published site and logins.
 
 ## [0.5.2] - 2026-12-17

@@ -94,7 +94,7 @@ Las pantallas de referencia están en `docs/design/`. La web (etapa 5) y los esq
 ### Pantalla "¿Cómo les fue?"
 - Contexto arriba: día · nombre del plan.
 - **Resultado**, a elegir uno: Salió bárbaro (celeste) · Zafó (gris) · Nos clavamos (magenta).
-- **¿Qué pesó más?**, varios a la vez: Espera, Ruido, Precio, Nada para los chicos, Atención, Comida.
+- ~~**¿Qué pesó más?**, varios a la vez.~~ Reemplazado por un mapa de aspectos (D-28): Espera, Lugar, Comida, Ruido, Precio, Atención, Para los chicos y Clima, cada uno "me gustó", "neutro" o "lo odié", o vacío.
 - **Gasto real por persona**, en $.
 - **"O contalo en un audio"**: el audio necesita transcripción, que no está en el plan. Antes de implementarlo hay que escribir una decisión nueva (si no, queda fuera de la PoC).
 - Botón "Guardar" (magenta).
@@ -131,7 +131,7 @@ Claude Code construye la app de a una etapa por vez: cada etapa es una rama y un
    - Instalable en el celular (manifest y service worker). Colores y logo de la marca.
    - **Terminado cuando:** el flujo pedido → planes → elegir plan funciona en el celular contra la API local.
 6. **Memoria de salidas.**
-   - Pantalla "¿Cómo les fue?" y herramientas `log_outing` e `outing_history`. El agente consulta el historial antes de recomendar y lo menciona si cambia la recomendación.
+   - Pantalla "¿Cómo les fue?", que registra el resultado, y herramienta `outing_history`, que lo lee (D-28). El agente consulta el historial antes de recomendar y lo menciona si cambia la recomendación.
    - **Terminado cuando:** un caso de prueba muestra que después de registrar "nos clavamos por la espera" en un lugar, ese lugar baja de riesgo bajo.
 7. **Evaluación del agente.**
    - Entre 10 y 15 pedidos con expectativas que se verifican por código (sección de validación). Un comando: `uv run python -m evals.agent`.
@@ -388,6 +388,35 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 - **Descartado:** una librería para compartir (Web Share viene en el navegador); un link `wa.me` (solo WhatsApp).
 - **Estado (18/12/2026): oculto hasta que la app esté publicada y tenga login.** Al probar la imagen vimos que las condiciones de Google prohíben sacar contenido de Places del servicio: no se puede volver a compartirlo, copiar nombres o direcciones de negocios, ni crear contenido basado en él (Maps Platform Terms 3.2.3(a) y (c)). Así que un texto o una imagen compartidos no pueden nombrar un lugar de Places, y hasta el título del modelo está escrito con datos de Places. El camino que permiten las condiciones es un link al plan en nuestra app, donde el contenido se muestra dentro del servicio; eso necesita el sitio publicado, planes guardados y login. El botón "Compartir" se saca de las pantallas y un test impide que vuelva. Su mecanismo para compartir y copiar queda (`shareOrCopy`, `copyFromBox` en `web/src/lib/share.ts`, y `ShareButton.tsx`) para entonces; el mensaje en sí hay que rehacerlo, porque el título del modelo puede nombrar un lugar de Places.
 - **Se revisa cuando:** la app esté publicada y tenga login.
+
+### D-28 · Memoria de salidas: la pantalla registra, el agente lee, el código lo hace cumplir
+- **Contexto:** etapa 6 (D-10). La API de la etapa 4 ya guarda las salidas y sus resultados. Pablo pidió un mapa de cómo fue cada aspecto ("me gustó / neutro / lo odié", sin estrellas) en lugar de la lista "¿Qué pesó más?" del diseño.
+- **Decisión:**
+  - **Registro:** solo desde la pantalla "¿Cómo les fue?", a través de la API. No hay herramienta `log_outing`, así el modelo nunca escribe en la base (D-18).
+  - **Qué se registra:** el resultado general (salió bárbaro / zafó / nos clavamos), después un mapa de 8 aspectos, cada uno "me gustó", "neutro" o "lo odié", cualquiera puede quedar vacío: Espera, Lugar, Comida, Ruido, Precio, Atención, Para los chicos y Clima. Después el gasto real por persona. Los resultados registrados antes con la lista de motivos se migran: cada motivo pasa a "lo odié" en su aspecto.
+  - **Lectura:** la herramienta `outing_history` da las salidas registradas del dispositivo, de la más nueva a la más vieja, como mucho 10: día, resultado, aspectos en español, gasto y pasos. Un paso de Places va con su `place_id`, porque de Google no se guarda nada más (D-06); un paso de evento, con su título, lugar y ciudad de nuestra agenda. Los resultados de búsqueda en un lugar que el grupo registró también traen `last_outing` ("nos clavamos: la espera"), así el modelo lo ve donde elige (visto al probarlo con el modelo real).
+  - **Se hace cumplir en código** después de la respuesta del modelo, como los otros controles de D-23:
+    - un plan con un paso en un lugar cuyo último resultado fue "nos clavamos" queda al menos en riesgo medio, con una señal en contra: "La última vez se clavaron en {lugar}", con los aspectos que odiaron;
+    - "salió bárbaro" suma una señal a favor: "La última vez les fue bárbaro en {lugar}";
+    - "zafó" suma una señal en contra solo si odiaron algún aspecto: "La última vez en {lugar} no les gustó: {aspectos}";
+    - el Clima se registra pero nunca cuenta en contra de un lugar;
+    - cuando el registro habla de un lugar del plan, las señales del propio modelo sobre salidas anteriores se descartan de ese plan, así no se dice dos veces;
+    - la última visita es la salida cuyo día fue el último; un evento de la agenda sin lugar cuenta como su propio lugar;
+    - los límites de llamadas por pedido (D-18) crecen en uno cada uno por la llamada a `outing_history`: 7 llamadas a herramientas y 9 al modelo;
+    - los planes se vuelven a ordenar.
+  - **Mismo lugar:** un paso de Places por `place_id`; un paso de evento por lugar y ciudad, sin acentos ni mayúsculas, así otro evento en el mismo lugar también cuenta.
+  - **Cuándo se ofrece la pantalla:** al abrir la app, si pasó el día de una salida sin resultado, un aviso pregunta "¿Cómo les fue en {plan}?", con "Contar" y "Ahora no" (se oculta hasta el día siguiente).
+- **Descartado:** `log_outing` en el chat (el filtro de tema tendría que dejar pasar esos mensajes, y el modelo escribiría en la base); estrellas (Pablo: un sentimiento de tres niveles por aspecto dice dónde dolió); el audio del diseño (necesita transcripción y su propia decisión).
+- **Se revisa si:** hace falta registrar resultados desde el chat, o un dispositivo lo comparten varios grupos.
+
+### D-29 · Tests de interacción de la web: Testing Library sobre jsdom
+- **Contexto:** los tests de la web generan el HTML de los componentes (`react-dom/server`, D-26), así que prueban lo que muestra una pantalla pero no qué pasa al tocar o escribir. La etapa 6 sumó una pantalla con opciones, manejo con teclado y foco, y una revisión encontró errores que solo se ven interactuando ("+" en esa pantalla, foco perdido). Revisado el 18/12/2026: `@testing-library/react` 16.3 soporta React 19; necesita `@testing-library/dom` 10; `jsdom` 31 corre en el Node 22 que usamos.
+- **Decisión:**
+  - Tres dependencias de desarrollo: `jsdom` (un navegador dentro de Node), `@testing-library/react` y su requisito `@testing-library/dom`. Los toques y las teclas van por `fireEvent`, que viene con ellas; sin `user-event`.
+  - Vitest sigue en el entorno `node`; solo los tests de interacción eligen jsdom, con `// @vitest-environment jsdom` al principio del archivo. Los tests de lógica pura siguen siendo rápidos.
+  - Los tests de interacción buscan en la pantalla como lo haría una persona: por rol y nombre ("Guardar", "Espera: Lo odié"), no por clase de CSS.
+- **Descartado:** `@testing-library/user-event` (más parecido a un usuario real, pero `fireEvent` alcanza para toques y flechas acá, y es una dependencia más); `happy-dom` (más rápido, pero menos completo que jsdom para foco y ARIA); Playwright u otro navegador real (un navegador de verdad, pero pesado para pocas pantallas; la prueba manual en el teléfono cubre el navegador real).
+- **Se revisa si:** los tests necesitan escritura real (IME, selección) o un navegador de verdad.
 
 ### Pendiente de decidir
 - ~~Qué modelo usar para el agente y cuál para la extracción.~~ Decidido en D-17.

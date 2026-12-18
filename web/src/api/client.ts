@@ -10,6 +10,11 @@ export type Plan = Schemas['Plan']
 export type Step = Schemas['Step']
 export type Profile = Schemas['Profile']
 export type Outing = Schemas['Outing']
+export type HistoryEntry = Schemas['HistoryEntry']
+export type ResultRequest = Schemas['ResultRequest']
+export type LoggedResult = Schemas['LoggedResult']
+export type Aspect = Schemas['Aspect']
+export type Feeling = Schemas['Feeling']
 export type ChatEvent = Schemas['ProgressEvent'] | Schemas['AnswerEvent'] | Schemas['ErrorEvent']
 
 export const API = '/api'
@@ -88,23 +93,51 @@ export async function* streamChat(
   if (!finished) throw new ApiError(0, NETWORK_FAILED)
 }
 
-/** POST /outings: "Vamos con este plan". */
-export async function chooseOuting(
-  sessionId: string,
-  planIndex: number,
+/** One JSON request to the API, as this device; network and API errors become ApiError. */
+async function request<T>(
+  path: string,
   deviceId: string,
-  fetchFn: typeof fetch = fetch,
-): Promise<Outing> {
+  fetchFn: typeof fetch,
+  body?: unknown,
+): Promise<T> {
   let response: Response
   try {
-    response = await fetchFn(`${API}/outings`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Device-Id': deviceId },
-      body: JSON.stringify({ session_id: sessionId, plan_index: planIndex }),
+    response = await fetchFn(`${API}${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {
+        'X-Device-Id': deviceId,
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
     throw new ApiError(0, NETWORK_FAILED)
   }
   if (!response.ok) throw await apiError(response)
-  return (await response.json()) as Outing
+  return (await response.json()) as T
+}
+
+/** POST /outings: "Vamos con este plan". */
+export function chooseOuting(
+  sessionId: string,
+  planIndex: number,
+  deviceId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<Outing> {
+  return request(`/outings`, deviceId, fetchFn, { session_id: sessionId, plan_index: planIndex })
+}
+
+/** This device's outings, newest first, each with its result once logged (D-28). */
+export function getHistory(deviceId: string, fetchFn: typeof fetch = fetch): Promise<HistoryEntry[]> {
+  return request('/history', deviceId, fetchFn)
+}
+
+/** "¿Cómo les fue?": logging again replaces the earlier result. */
+export function logResult(
+  outingId: string,
+  result: ResultRequest,
+  deviceId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<LoggedResult> {
+  return request(`/outings/${encodeURIComponent(outingId)}/result`, deviceId, fetchFn, result)
 }

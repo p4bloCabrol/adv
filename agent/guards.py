@@ -23,9 +23,10 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel, Field
 
 MAX_REQUEST_CHARS = 1000
-MAX_MODEL_CALLS = 8
-MAX_TOOL_CALLS = 6
+MAX_MODEL_CALLS = 9  # 8, plus one for outing_history (D-28)
+MAX_TOOL_CALLS = 7  # 6, plus outing_history (D-28)
 MAX_PLACES_CALLS = 2  # each one costs money (D-22)
+MAX_HISTORY_CALLS = 1  # the history doesn't change during a request (D-28)
 GATE_CLOSED = "gate_closed"
 
 TOPIC_PROMPT = """\
@@ -79,5 +80,6 @@ def safeguards(classify: Callable[[str], bool]) -> list[AgentMiddleware]:
         ModelCallLimitMiddleware(run_limit=MAX_MODEL_CALLS, exit_behavior="end"),
         ToolCallLimitMiddleware(run_limit=MAX_TOOL_CALLS),
         ToolCallLimitMiddleware(tool_name="search_places", run_limit=MAX_PLACES_CALLS),
+        ToolCallLimitMiddleware(tool_name="outing_history", run_limit=MAX_HISTORY_CALLS),
         ModelRefusalMiddleware(),
     ]

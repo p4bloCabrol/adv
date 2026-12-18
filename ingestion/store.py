@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS outings (
 CREATE TABLE IF NOT EXISTS outing_results (
     outing_id             TEXT PRIMARY KEY,
     result                TEXT NOT NULL,
-    reasons               TEXT NOT NULL,
+    aspects               TEXT NOT NULL DEFAULT '{}',
     spend_per_person_ars  INTEGER,
     logged_at             TEXT NOT NULL
 )
@@ -145,7 +145,46 @@ def connect(path: str | None = None, *, across_threads: bool = False) -> sqlite3
         connection.execute(table)
     if moved := migrate_dedupe_keys(connection):
         log.info("%s rows saved with the old dedupe key were migrated", moved)
+    if moved := migrate_reasons_to_aspects(connection):
+        log.info("%s outing results moved from reasons to aspects", moved)
     return connection
+
+
+# The reasons list ("¿Qué pesó más?") each became "hated" on its aspect (D-28).
+REASON_ASPECTS = {
+    "wait": "wait",
+    "noise": "noise",
+    "price": "price",
+    "nothing_for_kids": "kids",
+    "service": "service",
+    "food": "food",
+}
+
+
+def migrate_reasons_to_aspects(connection: sqlite3.Connection) -> int:
+    """Results logged with the old reasons list get the aspects map (D-28). SQLite only
+    (PRAGMA); the Postgres database of stage 8 starts with the new table."""
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(outing_results)")}
+    if "reasons" not in columns:
+        return 0
+    with connection:
+        if "aspects" not in columns:
+            connection.execute(
+                "ALTER TABLE outing_results ADD COLUMN aspects TEXT NOT NULL DEFAULT '{}'"
+            )
+        rows = connection.execute("SELECT outing_id, reasons FROM outing_results").fetchall()
+        for row in rows:
+            aspects = {
+                REASON_ASPECTS[reason]: "hated"
+                for reason in json.loads(row["reasons"])
+                if reason in REASON_ASPECTS
+            }
+            connection.execute(
+                "UPDATE outing_results SET aspects = :aspects WHERE outing_id = :id",
+                {"aspects": json.dumps(aspects), "id": row["outing_id"]},
+            )
+        connection.execute("ALTER TABLE outing_results DROP COLUMN reasons")
+    return len(rows)
 
 
 def open_database(path: str | None = None, *, across_threads: bool = False) -> sqlite3.Connection:
@@ -411,7 +450,7 @@ def save_result(
     connection: sqlite3.Connection,
     outing_id: str,
     result: str,
-    reasons: list[str],
+    aspects: dict[str, str],
     spend_per_person_ars: int | None,
     now: str,
 ) -> None:
@@ -419,18 +458,18 @@ def save_result(
     with connection:
         connection.execute(
             """
-            INSERT INTO outing_results (outing_id, result, reasons, spend_per_person_ars, logged_at)
-            VALUES (:id, :result, :reasons, :spend, :now)
+            INSERT INTO outing_results (outing_id, result, aspects, spend_per_person_ars, logged_at)
+            VALUES (:id, :result, :aspects, :spend, :now)
             ON CONFLICT (outing_id) DO UPDATE SET
                 result = excluded.result,
-                reasons = excluded.reasons,
+                aspects = excluded.aspects,
                 spend_per_person_ars = excluded.spend_per_person_ars,
                 logged_at = excluded.logged_at
             """,
             {
                 "id": outing_id,
                 "result": result,
-                "reasons": json.dumps(reasons),
+                "aspects": json.dumps(aspects),
                 "spend": spend_per_person_ars,
                 "now": now,
             },
@@ -442,7 +481,7 @@ def device_history(connection: sqlite3.Connection, device_id: str) -> list[dict]
     rows = connection.execute(
         """
         SELECT o.id, o.day, o.title, o.steps, o.chosen_at,
-               r.result, r.reasons, r.spend_per_person_ars, r.logged_at
+               r.result, r.aspects, r.spend_per_person_ars, r.logged_at
         FROM outings o LEFT JOIN outing_results r ON r.outing_id = o.id
         WHERE o.device_id = :device_id
         ORDER BY o.chosen_at DESC
@@ -462,7 +501,7 @@ def device_history(connection: sqlite3.Connection, device_id: str) -> list[dict]
         if row["result"] is not None:
             entry["result"] = {
                 "result": row["result"],
-                "reasons": json.loads(row["reasons"]),
+                "aspects": json.loads(row["aspects"]),
                 "spend_per_person_ars": row["spend_per_person_ars"],
                 "logged_at": row["logged_at"],
             }

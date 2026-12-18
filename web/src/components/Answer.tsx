@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { ApiError, chooseOuting, type Plan, type Profile, type Recommendation } from '../api/client'
+import { Bubble } from './Bubble'
+import { ErrorNotice } from './ErrorNotice'
 import { MapView } from './MapView'
 import { PlanCard } from './PlanCard'
 import { ProfileChips } from './ProfileChips'
@@ -46,9 +48,9 @@ export function Answer({
   return (
     <div className="answer">
       {answer.kind === 'question' && answer.intro && answer.intro !== text && (
-        <p className="bubble bubble-agent">{answer.intro}</p>
+        <Bubble>{answer.intro}</Bubble>
       )}
-      <p className="bubble bubble-agent">{text}</p>
+      <Bubble>{text}</Bubble>
       {answer.kind === 'plans' && plans.length > 0 && (
         <>
           <ProfileChips
@@ -90,11 +92,11 @@ export function Answer({
             <MapView plans={plans} />
           )}
           {chosen !== null && (
-            <p className="bubble bubble-agent">
+            <Bubble>
               ¡Listo! Guardé el plan {chosen + 1}. Después contame cómo les fue.
-            </p>
+            </Bubble>
           )}
-          {error && <p className="notice notice-error">{error}</p>}
+          {error && <ErrorNotice>{error}</ErrorNotice>}
           <p className="footnote">
             El riesgo sale de reseñas de grupos parecidos al tuyo y de cómo les fue a ustedes en
             salidas anteriores.

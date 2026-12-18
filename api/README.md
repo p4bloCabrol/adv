@@ -13,7 +13,7 @@ Endpoints (every request carries an `X-Device-Id` header, a random ID the web ap
 
 - `POST /chat`: streams Server-Sent Events: `progress` while the agent calls its tools, then `answer` (the `Recommendation` and the `session_id` for the next message) or `error`.
 - `POST /outings`: "Vamos con este plan": saves one plan of the latest answer as an outing.
-- `POST /outings/{id}/result`: "¿Cómo les fue?": logs how it went.
+- `POST /outings/{id}/result`: "¿Cómo les fue?": logs how it went, as a result plus a map of aspects (D-28). The agent reads the device's log before each answer.
 - `GET /history`: this device's outings with their results.
 
 Run it: `uv run uvicorn api.main:app --reload`. Docs at `/docs` and `/redoc`, always on (D-12).

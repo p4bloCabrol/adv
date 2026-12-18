@@ -2,17 +2,26 @@ import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import {
   ApiError,
+  getHistory,
+  logResult,
   NETWORK_FAILED,
   streamChat,
+  type HistoryEntry,
   type Plan,
   type Profile,
+  type ResultRequest,
 } from './api/client'
 import { Answer } from './components/Answer'
+import { Ask } from './components/Ask'
+import { Bubble } from './components/Bubble'
 import { Composer } from './components/Composer'
 import { Confirmation } from './components/Confirmation'
+import { ErrorNotice } from './components/ErrorNotice'
 import { Header } from './components/Header'
+import { HowDidItGo } from './components/HowDidItGo'
 import { type Entry, loadChat, localDay, saveChat } from './lib/chat'
 import { deviceId as loadDeviceId } from './lib/device'
+import { dismissedToday, dismissToday, pendingOuting } from './lib/outings'
 
 /** localStorage, or a stand-in that keeps nothing when the browser blocks it. */
 function storage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> {
@@ -43,17 +52,47 @@ export default function App() {
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [chosen, setChosen] = useState<{ plan: Plan; profile: Profile } | null>(null)
+  /** An outing whose day passed with no result: the app asks how it went (D-28). */
+  const [pending, setPending] = useState<HistoryEntry | null>(null)
+  const [reporting, setReporting] = useState(false)
+  const [thanks, setThanks] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const nextId = useRef(Math.max(-1, ...(saved?.entries ?? []).map((e) => e.id)) + 1)
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [entries])
+  }, [entries, pending, thanks, reporting])
 
   useEffect(() => {
     saveChat(storage(), { day: chatDay.current, sessionId, entries })
   }, [entries, sessionId])
+
+  useEffect(() => {
+    const today = localDay()
+    if (dismissedToday(storage(), today)) return
+    let live = true
+    getHistory(deviceId).then(
+      (history) => live && setPending(pendingOuting(history, today)),
+      () => {}, // no API, no question: the chat still works
+    )
+    return () => {
+      live = false
+    }
+  }, [deviceId])
+
+  function notNow() {
+    dismissToday(storage(), localDay())
+    setPending(null)
+  }
+
+  async function saveResult(result: ResultRequest) {
+    if (!pending) return
+    await logResult(pending.id, result, deviceId) // an ApiError shows on the screen
+    setPending(null)
+    setReporting(false)
+    setThanks(true) // shown at the end of the chat, where it scrolls
+  }
 
   function add(entry: NewEntry) {
     const id = nextId.current++
@@ -65,6 +104,7 @@ export default function App() {
     const message = draft.trim()
     if (!message || busy) return
     setAskResume(false) // writing again means carrying on
+    setThanks(false)
     setDraft('')
     setBusy(true)
     if (entries.length === 0) chatDay.current = localDay() // a new chat starts today
@@ -127,6 +167,8 @@ export default function App() {
     setEntries([])
     setSessionId(null)
     setChosen(null)
+    setReporting(false) // "+" on the "¿Cómo les fue?" screen goes back to an empty chat
+    setThanks(false)
     setDraft('')
     window.scrollTo({ top: 0 })
     inputRef.current?.focus()
@@ -138,35 +180,36 @@ export default function App() {
       {chosen && (
         <Confirmation plan={chosen.plan} profile={chosen.profile} onBack={() => setChosen(null)} />
       )}
+      {reporting && pending && !chosen && (
+        <HowDidItGo outing={pending} onSave={saveResult} onBack={() => setReporting(false)} />
+      )}
       {/* The chat stays mounted while the confirmation shows, so going back keeps which plan
           was chosen (found testing: remounting let the same plan be saved twice). */}
-      <main className="chat" hidden={!!chosen}>
+      <main className="chat" hidden={!!chosen || reporting}>
         {entries.length === 0 && (
-          <p className="bubble bubble-agent">
+          <Bubble>
             Contame cómo es la salida: quiénes van, qué día y desde dónde. Te armo hasta 3
             planes en Paraná y Santa Fe, ordenados por el riesgo de clavarse.
-          </p>
+          </Bubble>
         )}
         {entries.map((entry) => {
           if (entry.role === 'user') {
             return (
-              <p key={entry.id} className="bubble bubble-user">
+              <Bubble key={entry.id} from="user">
                 {entry.text}
-              </p>
+              </Bubble>
             )
           }
           if (entry.role === 'progress') {
             return (
-              <p key={entry.id} className="bubble bubble-agent progress" aria-live="polite">
+              <Bubble key={entry.id} className="progress" live>
                 {entry.label}
-              </p>
+              </Bubble>
             )
           }
           if (entry.role === 'error') {
             return (
-              <p key={entry.id} className="notice notice-error" role="alert">
-                {entry.text}
-              </p>
+              <ErrorNotice key={entry.id}>{entry.text}</ErrorNotice>
             )
           }
           return (
@@ -189,22 +232,30 @@ export default function App() {
             />
           )
         })}
+        {/* At the end, with "¿Seguimos?": the chat scrolls there when it opens, so a
+            question at the top would go unseen (found in review). */}
+        {thanks && (
+          <Bubble role="status">¡Gracias! Lo tengo en cuenta para las próximas salidas.</Bubble>
+        )}
+        {pending && (
+          <Ask
+            label="¿Cómo les fue?"
+            question={`¿Cómo les fue en «${pending.title}»?`}
+            no={{ text: 'Ahora no', onClick: notNow }}
+            yes={{ text: 'Contar', onClick: () => setReporting(true) }}
+          />
+        )}
         {askResume && (
-          <div className="resume" role="group" aria-label="Conversación de hoy">
-            <p>Tenés una conversación de hoy. ¿Seguimos o empezamos de nuevo?</p>
-            <div className="resume-actions">
-              <button type="button" className="secondary" onClick={startOver}>
-                Empezar de nuevo
-              </button>
-              <button type="button" className="primary" onClick={() => setAskResume(false)}>
-                Seguir
-              </button>
-            </div>
-          </div>
+          <Ask
+            label="Conversación de hoy"
+            question="Tenés una conversación de hoy. ¿Seguimos o empezamos de nuevo?"
+            no={{ text: 'Empezar de nuevo', onClick: startOver }}
+            yes={{ text: 'Seguir', onClick: () => setAskResume(false) }}
+          />
         )}
         <div ref={endRef} />
       </main>
-      {!chosen && (
+      {!chosen && !reporting && (
         <Composer value={draft} busy={busy} inputRef={inputRef} onChange={setDraft} onSend={send} />
       )}
     </div>

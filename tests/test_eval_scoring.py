@@ -2,7 +2,8 @@
 
 import datetime as dt
 
-from evals.extraction import evaluate, report_path
+from evals.extraction import evaluate
+from evals.report import report_path
 from ingestion.models import Cost, Event
 
 
@@ -100,6 +101,7 @@ def test_report_path_never_overwrites(tmp_path) -> None:
     first.write_text("x")
     second = report_path(tmp_path, "2026-12-15")
     assert second.name == "extraction-2026-12-15-run2.md"
+    assert report_path(tmp_path, "2026-12-15", "agent").name == "agent-2026-12-15.md"
 
 
 def test_an_event_returned_twice_is_reported_apart_from_wrong_merges() -> None:
@@ -229,10 +231,47 @@ def test_the_report_prints_on_a_cp1252_stream() -> None:
     # Found with real data: printing "≈" to a redirected stdout on Windows crashed the eval.
     import io
 
-    from evals.extraction import print_report
+    from evals.report import print_report
 
     raw = io.BytesIO()
     stream = io.TextIOWrapper(raw, encoding="cp1252")
     print_report("≈ US$ 0.02", stream)
     stream.flush()
     assert raw.getvalue().decode("utf-8").strip() == "≈ US$ 0.02"
+
+
+def test_a_runs_cost_and_saving_a_report_never_overwriting(tmp_path) -> None:
+    from evals.report import RunCost, save
+
+    usage = {"claude-haiku-5-5": {"input_tokens": 1_000_000, "output_tokens": 200_000}}
+    spent = RunCost.of("claude-haiku-5-5", usage, 12.3)
+    assert spent.line() == "12 s · 1,000,000 input + 200,000 output tokens ≈ US$ 0.2000"
+    assert spent.summary()["cost_usd"] == 0.2
+    first = save(tmp_path / "r", "agent", "2026-12-18", ["# x"], {"ñandú": 1})
+    second = save(tmp_path / "r", "agent", "2026-12-18", ["# y"], {})
+    assert (first.name, second.name) == ("agent-2026-12-18.md", "agent-2026-12-18-run2.md")
+    assert first.read_text(encoding="utf-8") == "# x\n"
+    assert "ñandú" in first.with_suffix(".json").read_text(encoding="utf-8")
+
+
+def test_the_extraction_report_is_written_without_a_model(tmp_path, monkeypatch) -> None:
+    """Moved onto evals/report.py in the stage 7 audit: checked here so a change to the shared
+    pieces shows before a paid run (found in review)."""
+    import json
+
+    import evals.extraction as extraction
+
+    monkeypatch.setattr(extraction, "REPORTS_DIR", tmp_path)
+    got = {"p1": [ev("Coro", 11, 20, Cost.FREE)]}
+    truth = {"events": [expected("Coro", 11, 20, "free")]}
+    result = evaluate(truth, got, CITIES)
+    usage = {"claude-haiku-5-5": {"input_tokens": 1000, "output_tokens": 100}}
+    path = extraction.write_report(
+        result, "claude-haiku-5-5", usage, 3.0, (dt.date(2026, 12, 11), dt.date(2026, 12, 11))
+    )
+    text = path.read_text(encoding="utf-8")
+    assert path.name.startswith("extraction-")
+    assert "| Date and time correct | 100% | ≥ 90% | PASS |" in text
+    assert "1,000 input + 100 output tokens" in text
+    summary = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    assert summary["model"] == "claude-haiku-5-5" and summary["date_time"] == 1.0

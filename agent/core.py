@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-import os
 import sqlite3
 from collections.abc import Callable, Iterator
 
@@ -19,11 +18,12 @@ from langchain_core.exceptions import ModelRefusalError
 
 from agent.guards import GATE_CLOSED, model_classifier, safeguards
 from agent.memory import Memory, recall
-from agent.schemas import MAX_INTRO_CHARS, Kind, Plan, Recommendation, Risk
+from agent.request import city_in_request, day_in_request
+from agent.schemas import MAX_INTRO_CHARS, Kind, Plan, Profile, Recommendation, Risk
 from agent.tools import Returned, event_where, make_tools
 from ingestion import store
-from ingestion.extract import DEFAULT_MODEL
-from ingestion.models import City
+from ingestion.extract import model_id
+from ingestion.models import City, Cost
 
 log = logging.getLogger("agent")
 
@@ -48,8 +48,10 @@ date (today counts if it has not passed).
 How to answer:
 - If the request does not say who goes (how many people, kids or not) or when (day), return
   kind "question" with one short question in Spanish, and no plans.
-- Always fill profile with what the request says: adults, kids, kids' ages, the day as
-  YYYY-MM-DD, the time slot in the user's words, origin city, transport, budget.
+- Always fill profile with everything the request says, before planning: adults, kids,
+  kids' ages, the day as YYYY-MM-DD, the time slot in the user's words, origin city,
+  transport, budget. If the request names the group's city ("desde Paraná", "somos de Santa
+  Fe", "en Paraná"), set origin_city to it.
 - The group's own city comes first; the other city is plan B (the tunnel between them adds
   travel and a toll). If the request doesn't say the city, plan from Paraná but leave
   profile.origin_city null: the code fills it in and marks it as assumed, so the user can
@@ -58,6 +60,11 @@ How to answer:
 - An outing is usually an activity plus eating something: call search_places (at most 2
   calls, each one costs money) for a place to eat or a snack (merienda) near the activity,
   in the same city, and pair them in a two-step plan.
+- Except when the request asks for something free ("gratis", "sin gastar") or short
+  ("cortito", "un rato"): then plan free activities, without paid places, and make at least
+  one plan a single step. For "gratis", budget_cap_ars is 0.
+- The budget is for the whole group: never cite an event whose price, times the people
+  going, is over it. The code drops plans over the budget.
 - Call outing_history once, before planning: it says how this group's earlier outings went.
   Search results at a venue they logged carry "last_outing". Avoid venues where they "se
   clavaron" unless the user asks for them or there is no other option, and say it in the
@@ -83,8 +90,7 @@ How to answer:
 
 def default_model():
     """The agent model from ADV_MODEL (D-17), with a bounded output (D-18 layer 3)."""
-    model_id = os.environ.get("ADV_MODEL", DEFAULT_MODEL)
-    return init_chat_model(f"anthropic:{model_id}", max_tokens=MAX_OUTPUT_TOKENS)
+    return init_chat_model(f"anthropic:{model_id()}", max_tokens=MAX_OUTPUT_TOKENS)
 
 
 def build_agent(model, tools: list, classify: Callable[[str], bool], now: dt.datetime):
@@ -167,7 +173,9 @@ def stream_recommendation(
         return
     if answer is None:
         raise RuntimeError("the agent ended without an answer (call limit reached?)")
-    yield "answer", keep_backed_plans(answer, returned, memory)
+    # The user's own words, newest first: code reads the city and day from them.
+    said = [text] + [m["content"] for m in reversed(history or []) if m["role"] == "user"]
+    yield "answer", keep_backed_plans(answer, returned, memory, said, now)
 
 
 def earlier_answers(messages: list[dict]) -> list[Recommendation]:
@@ -202,7 +210,11 @@ def backed_by_history(connection: sqlite3.Connection, history: list[dict]) -> Re
 
 
 def keep_backed_plans(
-    answer: Recommendation, returned: Returned, memory: Memory | None = None
+    answer: Recommendation,
+    returned: Returned,
+    memory: Memory | None = None,
+    requests: list[str] | None = None,
+    now: dt.datetime | None = None,
 ) -> Recommendation:
     """Enforce in code what the schema can't, and fill in what the model must not write.
 
@@ -213,6 +225,11 @@ def keep_backed_plans(
       after the plans in the group's city (plan B), then by risk. At most 3 are kept.
     - The group's outing log (D-28): a venue where they "se clavaron" is never low risk,
       and each logged outcome worth saying becomes a signal. Applied before ranking.
+    - The group's city counts as said only if the user's own words name it (`requests`: this
+      request, then the chat's earlier ones, newest first); otherwise it is marked assumed,
+      whatever the model wrote. A day the model left empty comes from those words too
+      (stage 7 eval). A plan over the group's budget is dropped: its agenda prices
+      times the people going are over the cap, or the cap is 0 and a step is paid.
     - If no plan is left, the answer becomes a question. A question answer always carries
       a question; other kinds carry none.
     """
@@ -221,12 +238,16 @@ def keep_backed_plans(
     if dropped:
         log.warning("dropped %s plan(s) citing events or places no tool returned", dropped)
     intro = answer.intro[:MAX_INTRO_CHARS]
+    said, city_said = _what_the_request_said(answer.profile, requests or [], now)
+    affordable = [plan for plan in plans if not _over_budget(plan, returned, said)]
+    if len(affordable) < len(plans):
+        log.info("dropped %s plan(s) over the budget", len(plans) - len(affordable))
+    plans = affordable
     if answer.kind == Kind.PLANS and plans:
-        assumed = answer.profile.origin_city is None
-        origin = answer.profile.origin_city or City.PARANA
-        profile = answer.profile.model_copy(
-            update={"origin_city": origin, "origin_city_assumed": assumed}
-        )
+        assumed = not city_said
+        # Nobody said the city: Paraná, marked assumed (D-23), not the model's guess.
+        origin = said.origin_city if city_said and said.origin_city else City.PARANA
+        profile = said.model_copy(update={"origin_city": origin, "origin_city_assumed": assumed})
         placed = [_place(plan, returned, origin) for plan in plans]
         if memory is not None:
             placed = [recall(plan, memory, returned) for plan in placed]
@@ -247,6 +268,49 @@ def keep_backed_plans(
         question = (answer.question or "").strip()[:MAX_QUESTION_CHARS] or DEFAULT_QUESTION
         return answer.model_copy(update={"intro": intro, "question": question, "plans": []})
     return answer.model_copy(update={"intro": intro, "question": None, "plans": []})
+
+
+def _what_the_request_said(
+    profile: Profile, requests: list[str], now: dt.datetime | None
+) -> tuple[Profile, bool]:
+    """The profile with the city the user's words name (theirs win over the model's) and,
+    if the model left it empty, the day they name; plus whether the city was said at all."""
+    update = {}
+    city = next((c for text in requests if (c := city_in_request(text))), None)
+    if city is not None:
+        update["origin_city"] = city
+    if profile.day is None and now is not None:
+        day = next((d for text in requests if (d := day_in_request(text, now))), None)
+        if day is not None:
+            update["day"] = day.isoformat()
+    return (profile.model_copy(update=update) if update else profile), city is not None
+
+
+def _over_budget(plan: Plan, returned: Returned, profile: Profile) -> bool:
+    """Over the group's cap by what is known: the agenda's cheapest price for each event, times
+    the people going. With a cap of 0 ("gratis"), any paid step is over it. Places give no
+    prices, so a venue alone never puts a plan over a cap above 0."""
+    cap = profile.budget_cap_ars
+    if cap is None:
+        return False
+    if cap == 0:
+        # The agenda's prices, not only the model's label: it can call a paid event free.
+        return any(
+            step.cost == Cost.PAID
+            or (
+                (where := returned.events.get(step.event_id or ""))
+                and where.prices
+                and not where.free
+            )
+            for step in plan.steps
+        )
+    people = (profile.adults or 0) + (profile.kids or len(profile.kids_ages)) or 1
+    known = sum(
+        min(where.prices) * people
+        for step in plan.steps
+        if (where := returned.events.get(step.event_id or "")) and where.prices
+    )
+    return known > cap
 
 
 def _place(plan: Plan, returned: Returned, origin: City) -> Plan:

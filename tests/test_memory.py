@@ -16,8 +16,11 @@ from tests.fakes import (
     answer,
     call,
     event,
+    event_step,
     on_topic,
+    place_step,
     places_client,
+    plan,
     scripted,
     titeres_id,
     tools_by_name,
@@ -33,7 +36,7 @@ def outing(db, outing_id: str, steps: list[dict], chosen: str, result=None, aspe
         store.save_result(db, outing_id, result, aspects or {}, None, chosen)
 
 
-def place_step(place_id: str = PLACE_ID) -> dict:
+def logged_place(place_id: str = PLACE_ID) -> dict:
     return {
         "time": "20:00",
         "cost": "paid",
@@ -43,7 +46,7 @@ def place_step(place_id: str = PLACE_ID) -> dict:
     }
 
 
-def event_step(event_id: str, title: str = "Títeres en el parque") -> dict:
+def logged_event(event_id: str, title: str = "Títeres en el parque") -> dict:
     return {
         "time": "18:00",
         "cost": "free",
@@ -53,19 +56,8 @@ def event_step(event_id: str, title: str = "Títeres en el parque") -> dict:
     }
 
 
-def plan(*steps: Step, risk: str = "low", title: str = "Plan") -> Plan:
-    return Plan(
-        title=title,
-        risk=risk,
-        signals_for=[],
-        signals_against=[],
-        explanation="x",
-        steps=list(steps),
-    )
-
-
 def place(place_id: str = PLACE_ID) -> Step:
-    return Step(name="x", detail="Helado", cost="paid", place_id=place_id)
+    return place_step(place_id, city=None)
 
 
 # --- The stage 6 test (done criterion) -----------------------------------------------------
@@ -73,11 +65,9 @@ def place(place_id: str = PLACE_ID) -> Step:
 
 def test_after_nos_clavamos_por_la_espera_the_venue_is_no_longer_low_risk(db, monkeypatch) -> None:
     monkeypatch.setenv("GOOGLE_PLACES_API_KEY", "test-key")
-    outing(db, "o1", [place_step()], "2026-12-13T21:00:00", "bad", {"wait": "hated"})
+    outing(db, "o1", [logged_place()], "2026-12-13T21:00:00", "bad", {"wait": "hated"})
     at_the_place = plan(place(), title="Helado en la costanera")
-    at_the_park = plan(
-        Step(name="x", detail="Títeres", cost="free", event_id=titeres_id(db)), title="Títeres"
-    )
+    at_the_park = plan(event_step(titeres_id(db)), title="Títeres")
     rec = Recommendation(kind="plans", intro="Dos planes.", plans=[at_the_place, at_the_park])
     model = scripted(
         call("outing_history", {}, 1),
@@ -121,8 +111,8 @@ def heladeria() -> Returned:
 
 
 def test_the_latest_outing_at_a_venue_wins(db) -> None:
-    outing(db, "old", [place_step()], "2026-11-01T21:00:00", "bad", {"wait": "hated"})
-    outing(db, "new", [place_step()], "2026-12-13T21:00:00", "great", {"food": "liked"})
+    outing(db, "old", [logged_place()], "2026-11-01T21:00:00", "bad", {"wait": "hated"})
+    outing(db, "new", [logged_place()], "2026-12-13T21:00:00", "great", {"food": "liked"})
     [kept] = remember(db, [plan(place())], heladeria())
     assert kept.risk == Risk.LOW
     assert kept.signals_for == ["La última vez les fue bárbaro en Heladería Costanera"]
@@ -133,12 +123,12 @@ def test_zafo_only_warns_about_what_they_hated_and_never_the_weather(db) -> None
     outing(
         db,
         "o1",
-        [place_step()],
+        [logged_place()],
         "2026-12-13T21:00:00",
         "ok",
         {"noise": "hated", "weather": "hated", "food": "neutral"},
     )
-    outing(db, "o2", [place_step("ChIJ999")], "2026-12-06T21:00:00", "ok", {"weather": "hated"})
+    outing(db, "o2", [logged_place("ChIJ999")], "2026-12-06T21:00:00", "ok", {"weather": "hated"})
     returned = heladeria()
     returned.places["ChIJ999"] = Where("Bar", "Calle 1", City.PARANA, "Bar")
     noisy, rainy = remember(db, [plan(place()), plan(place("ChIJ999"))], returned)
@@ -148,8 +138,8 @@ def test_zafo_only_warns_about_what_they_hated_and_never_the_weather(db) -> None
 
 
 def test_a_bad_outing_never_lowers_a_high_risk_and_unlogged_outings_count_for_nothing(db) -> None:
-    outing(db, "logged", [place_step()], "2026-12-13T21:00:00", "bad")
-    outing(db, "unlogged", [place_step("ChIJ999")], "2026-12-14T21:00:00")
+    outing(db, "logged", [logged_place()], "2026-12-13T21:00:00", "bad")
+    outing(db, "unlogged", [logged_place("ChIJ999")], "2026-12-14T21:00:00")
     returned = heladeria()
     returned.places["ChIJ999"] = Where("Bar", "Calle 1", City.PARANA, "Bar")
     # Ranked again by risk: the other plan (low) comes first.
@@ -172,7 +162,7 @@ def test_another_event_at_the_same_venue_counts_and_another_venue_does_not(db) -
         "parana",
         seen,
     )
-    outing(db, "o1", [event_step(titeres)], "2026-12-13T21:00:00", "bad", {"noise": "hated"})
+    outing(db, "o1", [logged_event(titeres)], "2026-12-13T21:00:00", "bad", {"noise": "hated"})
     ids = dict(db.execute("SELECT title, dedupe_key FROM events").fetchall())
     returned = Returned()
     for event_id in ids.values():
@@ -182,8 +172,8 @@ def test_another_event_at_the_same_venue_counts_and_another_venue_does_not(db) -
     concierto, feria = remember(  # ranked again: the low-risk concierto first
         db,
         [
-            plan(Step(name="x", detail="x", cost="free", event_id=ids["Feria de diseño"])),
-            plan(Step(name="x", detail="x", cost="free", event_id=ids["Concierto"])),
+            plan(event_step(ids["Feria de diseño"])),
+            plan(event_step(ids["Concierto"])),
         ],
         returned,
     )
@@ -193,7 +183,7 @@ def test_another_event_at_the_same_venue_counts_and_another_venue_does_not(db) -
 
 
 def test_two_steps_at_the_same_venue_give_one_signal(db) -> None:
-    outing(db, "o1", [place_step()], "2026-12-13T21:00:00", "bad")
+    outing(db, "o1", [logged_place()], "2026-12-13T21:00:00", "bad")
     [kept] = remember(db, [plan(place(), place())], heladeria())
     assert kept.signals_against == ["La última vez se clavaron en Heladería Costanera"]
 
@@ -212,13 +202,13 @@ def test_outing_history_shows_logged_outings_newest_first_in_spanish(db) -> None
     outing(
         db,
         "old",
-        [event_step(titeres), place_step()],
+        [logged_event(titeres), logged_place()],
         "2026-11-01T21:00:00",
         "bad",
         {"wait": "hated", "food": "liked", "mood": "hated"},
     )
-    outing(db, "new", [place_step()], "2026-12-13T21:00:00", "great")
-    outing(db, "unlogged", [place_step()], "2026-12-14T21:00:00")
+    outing(db, "new", [logged_place()], "2026-12-13T21:00:00", "great")
+    outing(db, "unlogged", [logged_place()], "2026-12-14T21:00:00")
 
     memory = Memory.from_history(db, store.device_history(db, DEVICE))
 
@@ -233,7 +223,7 @@ def test_outing_history_shows_logged_outings_newest_first_in_spanish(db) -> None
 
 def test_outing_history_shows_at_most_ten_outings_but_remembers_every_venue(db) -> None:
     for n in range(MAX_OUTINGS + 2):
-        outing(db, f"o{n}", [place_step(f"ChIJ{n}")], f"2026-12-{n + 1:02d}T21:00:00", "bad")
+        outing(db, f"o{n}", [logged_place(f"ChIJ{n}")], f"2026-12-{n + 1:02d}T21:00:00", "bad")
     memory = Memory.from_history(db, store.device_history(db, DEVICE))
     assert len(memory.outings) == MAX_OUTINGS
     assert ("place", "ChIJ0") in memory.latest  # the oldest still counts in code
@@ -271,12 +261,12 @@ def test_search_results_at_a_logged_venue_say_how_it_went(db, monkeypatch) -> No
     outing(
         db,
         "o1",
-        [place_step()],
+        [logged_place()],
         "2026-12-13T21:00:00",
         "bad",
         {"wait": "hated", "weather": "hated"},
     )
-    outing(db, "o2", [event_step(titeres)], "2026-12-06T21:00:00", "great", {"noise": "hated"})
+    outing(db, "o2", [logged_event(titeres)], "2026-12-06T21:00:00", "great", {"noise": "hated"})
     memory = Memory.from_history(db, store.device_history(db, DEVICE))
     tools = tools_by_name(db, NOW, Returned(), places_client(), memory)
 
@@ -295,7 +285,7 @@ def test_search_results_at_a_logged_venue_say_how_it_went(db, monkeypatch) -> No
 def test_the_models_own_signals_about_earlier_outings_give_way_to_the_log(db) -> None:
     """Found with the real model: it wrote "En la última visita ... la espera fue un problema"
     next to the code's signal, so the plan said it twice."""
-    outing(db, "o1", [place_step()], "2026-12-13T21:00:00", "bad", {"wait": "hated"})
+    outing(db, "o1", [logged_place()], "2026-12-13T21:00:00", "bad", {"wait": "hated"})
     model_says = plan(place())
     model_says = model_says.model_copy(
         update={
@@ -325,7 +315,7 @@ def test_the_models_own_signals_about_earlier_outings_give_way_to_the_log(db) ->
 
 def test_a_model_signal_equal_to_the_logs_does_not_take_it_away(db) -> None:
     """Found in review: dropping the model's copy also dropped the code's identical one."""
-    outing(db, "o1", [place_step()], "2026-12-13T21:00:00", "bad", {"wait": "hated"})
+    outing(db, "o1", [logged_place()], "2026-12-13T21:00:00", "bad", {"wait": "hated"})
     same = "La última vez se clavaron en Heladería Costanera: la espera"
     model_says = plan(place()).model_copy(update={"signals_against": [same]})
     [kept] = remember(db, [model_says], heladeria())
@@ -344,12 +334,10 @@ def test_an_event_with_no_venue_is_remembered_by_its_id(db) -> None:
     [muestra] = [
         r[0] for r in db.execute("SELECT dedupe_key FROM events WHERE title LIKE 'Muestra%'")
     ]
-    outing(db, "o1", [event_step(muestra, "Muestra de fotos")], "2026-12-13T21:00:00", "bad")
+    outing(db, "o1", [logged_event(muestra, "Muestra de fotos")], "2026-12-13T21:00:00", "bad")
     returned = Returned()
     returned.events[muestra] = Where(None, None, City.PARANA, "Muestra de fotos")
-    [kept] = remember(
-        db, [plan(Step(name="x", detail="x", cost="free", event_id=muestra))], returned
-    )
+    [kept] = remember(db, [plan(event_step(muestra))], returned)
     assert kept.risk == Risk.MEDIUM
     assert kept.signals_against == ["La última vez se clavaron en Muestra de fotos"]
     assert venue_key(None, None, muestra) == ("event", muestra)
@@ -358,10 +346,10 @@ def test_an_event_with_no_venue_is_remembered_by_its_id(db) -> None:
 def test_the_latest_visit_is_the_one_whose_day_came_last(db) -> None:
     """Found in review: chosen first for the 20th, then for the 14th; the 20th is the latest."""
     store.save_outing(
-        db, "for-20", DEVICE, "s", "2026-12-20", "x", [place_step()], "2026-12-10T10:00"
+        db, "for-20", DEVICE, "s", "2026-12-20", "x", [logged_place()], "2026-12-10T10:00"
     )
     store.save_outing(
-        db, "for-14", DEVICE, "s", "2026-12-14", "x", [place_step()], "2026-12-12T10:00"
+        db, "for-14", DEVICE, "s", "2026-12-14", "x", [logged_place()], "2026-12-12T10:00"
     )
     store.save_result(db, "for-14", "bad", {"wait": "hated"}, None, "2026-12-15T10:00")
     store.save_result(db, "for-20", "great", {}, None, "2026-12-21T10:00")
@@ -372,9 +360,9 @@ def test_the_latest_visit_is_the_one_whose_day_came_last(db) -> None:
 
 def test_a_plan_day_that_is_not_a_date_falls_back_to_the_day_it_was_chosen(db) -> None:
     """Found in review: the model writes profile.day; "sábado" sorted above every date."""
-    store.save_outing(db, "words", DEVICE, "s", "sábado", "x", [place_step()], "2026-11-01T10:00")
+    store.save_outing(db, "words", DEVICE, "s", "sábado", "x", [logged_place()], "2026-11-01T10:00")
     store.save_outing(
-        db, "dated", DEVICE, "s", "2026-12-14", "x", [place_step()], "2026-12-12T10:00"
+        db, "dated", DEVICE, "s", "2026-12-14", "x", [logged_place()], "2026-12-12T10:00"
     )
     store.save_result(db, "words", "bad", {}, None, "2026-11-02T10:00")
     store.save_result(db, "dated", "great", {}, None, "2026-12-15T10:00")

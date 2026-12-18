@@ -41,5 +41,5 @@ cd web && npm install && npm run build
 | 4. API | done | 0.4.0 |
 | 5. Web app | done | 0.5.2 |
 | 6. Outing memory | done | 0.6.0 |
-| 7. Agent evaluation | | 0.7.0 |
+| 7. Agent evaluation | done | 0.7.0 |
 | 8. Published demo | | 1.0.0 |

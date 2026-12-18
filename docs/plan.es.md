@@ -418,6 +418,16 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
 - **Descartado:** `@testing-library/user-event` (más parecido a un usuario real, pero `fireEvent` alcanza para toques y flechas acá, y es una dependencia más); `happy-dom` (más rápido, pero menos completo que jsdom para foco y ARIA); Playwright u otro navegador real (un navegador de verdad, pero pesado para pocas pantallas; la prueba manual en el teléfono cubre el navegador real).
 - **Se revisa si:** los tests necesitan escritura real (IME, selección) o un navegador de verdad.
 
+### D-30 · La evaluación del agente corre el modelo real en un mundo fijo e inventado
+- **Contexto:** la etapa 7 mide el agente con el modelo real (D-17) contra las metas de "Cómo validamos". Sus herramientas leen la agenda y Google Places. Los datos reales cambian todos los días, así que las corridas no serían comparables, y los términos de Google y D-06 prohíben guardar respuestas de Places para repetirlas.
+- **Decisión:**
+  - El modelo real corre por `agent.core.recommend`, el mismo camino que en producción: middleware, herramientas y controles en código.
+  - El mundo es fijo e inventado a mano: un "ahora" fijo (jueves 17/12/2026, 15:00, Argentina), una agenda chica inventada (`evals/agent_world/agenda.json`) y lugares inventados (`evals/agent_world/places.json`), servidos al cliente de Places con `httpx.MockTransport` con la forma de Places (New). No se guarda nada de Google, Places no cuesta nada y los datos no cambian entre corridas.
+  - 14 casos (`evals/agent_world/cases.json`) con expectativas controladas en código: las métricas del plan, pedidos fuera de tema (D-18) y los dos casos reales vistos en uso ("feria en Paraná" con una feria de Santa Fe; "desde Paraná" mostrado como supuesto).
+  - Los controles son funciones puras con tests sin modelo (D-20). El reporte va a `evals/reports/agent-<fecha>.md` y `.json`, con tokens y costo. `--repeat N` corre cada caso N veces, porque las corridas varían.
+- **Descartado:** grabar respuestas reales de Places (lo prohíben los términos de Google y D-06); Places y agenda en vivo (cuestan plata en cada corrida y cambian todos los días, así que una baja en el puntaje no se distinguiría de un cambio en los datos); un juez LLM (las metas se pueden controlar en código).
+- **Se revisa si:** el mundo inventado se aleja de lo que devuelven los sitios reales y Places; entonces se suma una corrida a mano con datos reales.
+
 ### Pendiente de decidir
 - ~~Qué modelo usar para el agente y cuál para la extracción.~~ Decidido en D-17.
 - Dónde se hace el deploy de la API y de la web (etapa 8). La base está decidida en D-19.

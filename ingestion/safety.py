@@ -36,7 +36,15 @@ def has_url_tricks(url: str) -> bool:
     return any(c in url for c in "\\@") or any(c.isspace() or ord(c) < 32 for c in url)
 
 
+def host_of(url: str) -> str:
+    """The URL's host, lowercase; empty if it has none."""
+    return (urlsplit(url).hostname or "").lower()
+
+
 def is_safe_source_url(url: str, host: str) -> bool:
+    """A plain https URL on `host`, on the default port (D-21). The one rule for every URL
+    the crawler follows, fetches or stores (found in the stage 6 audit: two copies of it
+    skipped the port)."""
     if has_url_tricks(url):
         return False
     try:

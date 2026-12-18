@@ -20,7 +20,7 @@ import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request
 from fastapi.sse import EventSourceResponse
 
-from agent.core import default_model, stream_recommendation
+from agent.core import default_model, earlier_answers, stream_recommendation
 from agent.schemas import Kind, Plan, Recommendation
 from api.limits import PLANS_USED, Limits
 from api.models import (
@@ -47,7 +47,11 @@ log = logging.getLogger("api")
 load_env()
 
 HISTORY_TURNS = 6  # earlier turns the agent sees: enough for a question and its answer
-PROGRESS_LABELS = {"search_events": "Buscando eventos", "search_places": "Buscando lugares"}
+PROGRESS_LABELS = {
+    "search_events": "Buscando eventos",
+    "search_places": "Buscando lugares",
+    "outing_history": "Revisando salidas anteriores",
+}
 AGENT_FAILED = "No pude armar la respuesta. Probá de nuevo en un rato."
 NOT_FOUND_SESSION = "No encontré esa conversación."
 NOT_FOUND_PLAN = "No hay un plan con ese número en esta conversación."
@@ -138,6 +142,7 @@ class ChatContext:
     history: list[dict]
     who: tuple[str, str]
     day: str
+    device_id: str
 
 
 def admit_chat(
@@ -161,7 +166,7 @@ def admit_chat(
     if body.session_id is None:
         store.create_session(connection, session_id, device_id, now.isoformat())
     history = complete_turns(store.session_messages(connection, session_id))[-HISTORY_TURNS:]
-    return ChatContext(session_id, history, who, day)
+    return ChatContext(session_id, history, who, day, device_id)
 
 
 @dataclass
@@ -251,6 +256,8 @@ def chat(
             history=context.history,
             classify=classify,
             places_client=places_client,
+            # How this device's earlier outings went (D-28): the agent reads, code enforces.
+            outings=store.device_history(connection, context.device_id),
         ):
             if kind == "progress":
                 yield ProgressEvent(tool=value, label=PROGRESS_LABELS.get(value, "Pensando"))
@@ -337,28 +344,28 @@ def choose_plan(
 ) -> Outing:
     if store.session_device(connection, body.session_id) != device_id:
         raise HTTPException(404, NOT_FOUND_SESSION)
-    answers = [
-        Recommendation.model_validate_json(m["content"])
-        for m in store.session_messages(connection, body.session_id)
-        if m["role"] == "assistant"
-    ]
-    plans = answers[-1].plans if answers else []
+    # The latest answer only, the one on screen: if it can't be read, there is no plan to
+    # choose, rather than one from an earlier answer (found in the stage 6 audit review).
+    messages = store.session_messages(connection, body.session_id)
+    assistant = [m for m in messages if m["role"] == "assistant"]
+    latest = earlier_answers(assistant[-1:])
+    plans = latest[0].plans if latest else []
     if body.plan_index >= len(plans):
         raise HTTPException(404, NOT_FOUND_PLAN)
     plan = plans[body.plan_index]
+    # Titles from our own agenda, never the model's wording; all in one query.
+    events = store.find_events_by_id(connection, [s.event_id for s in plan.steps if s.event_id])
     steps = [
         OutingStep(
             time=step.time,
             cost=step.cost,
             event_id=step.event_id,
-            event_title=_event_title(connection, step.event_id),
+            event_title=events[step.event_id]["title"] if step.event_id in events else None,
             place_id=step.place_id,
         )
         for step in plan.steps
     ]
-    outing = Outing(
-        id=str(uuid.uuid4()), day=answers[-1].profile.day, title=plan.title, steps=steps
-    )
+    outing = Outing(id=str(uuid.uuid4()), day=latest[0].profile.day, title=plan.title, steps=steps)
     store.save_outing(
         connection,
         outing.id,
@@ -370,12 +377,6 @@ def choose_plan(
         now.isoformat(),
     )
     return outing
-
-
-def _event_title(connection: sqlite3.Connection, event_id: str | None) -> str | None:
-    """The title from our own agenda data, never the model's wording."""
-    event = store.find_event(connection, event_id) if event_id else None
-    return event["title"] if event else None
 
 
 @app.post(
@@ -394,18 +395,17 @@ def log_result(
 ) -> LoggedResult:
     if store.outing_device(connection, outing_id) != device_id:
         raise HTTPException(404, NOT_FOUND_OUTING)
-    reasons = list(dict.fromkeys(body.reasons))  # each reason once
     store.save_result(
         connection,
         outing_id,
         body.result.value,
-        [r.value for r in reasons],
+        {aspect.value: feeling.value for aspect, feeling in body.aspects.items()},
         body.spend_per_person_ars,
         now.isoformat(),
     )
     return LoggedResult(
         result=body.result,
-        reasons=reasons,
+        aspects=body.aspects,
         spend_per_person_ars=body.spend_per_person_ars,
         logged_at=now,
     )

@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { BLOCKED_STORAGE, memoryStorage as memory } from '../test/storage'
 import { deviceId } from './device'
-
-function memory(initial: Record<string, string> = {}) {
-  const data = { ...initial }
-  return {
-    getItem: (key: string) => data[key] ?? null,
-    setItem: (key: string, value: string) => void (data[key] = value),
-    data,
-  }
-}
 
 describe('deviceId', () => {
   it('creates an ID the API accepts and keeps it', () => {
@@ -27,10 +19,6 @@ describe('deviceId', () => {
 
 describe('deviceId with storage blocked (found in review)', () => {
   it('still gives a valid ID instead of breaking the app', () => {
-    const blocked = {
-      getItem: () => { throw new DOMException('denied', 'SecurityError') },
-      setItem: () => { throw new DOMException('denied', 'SecurityError') },
-    }
-    expect(deviceId(blocked, (bytes) => bytes.fill(2))).toBe(`web-${'02'.repeat(16)}`)
+    expect(deviceId(BLOCKED_STORAGE, (bytes) => bytes.fill(2))).toBe(`web-${'02'.repeat(16)}`)
   })
 })

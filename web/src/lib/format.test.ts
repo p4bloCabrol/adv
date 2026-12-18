@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Plan, Profile, Step } from '../api/client'
-import { costTag, dayLabel, planSummary, profileChips, tunnelNotice } from './format'
+import { costTag, dayLabel, planSummary, profileChips, tunnelNotice, whenLabel } from './format'
 
 function step(changes: Partial<Step> = {}): Step {
   return { name: 'Títeres', detail: 'x', cost: 'free', ...changes } as Step
@@ -66,9 +66,17 @@ describe('profileChips', () => {
   })
 
   it('counts kids without ages and skips what is unknown', () => {
-    const chips = profileChips({ adults: 1, kids: 1, kids_ages: [] } as unknown as Profile)
+    const chips = profileChips({ adults: 1, kids: 1, kids_ages: [], origin_city_assumed: false })
     expect(chips.map((chip) => chip.label)).toEqual(['2 personas', '1 chico'])
     expect(profileChips({} as Profile)).toEqual([])
+  })
+})
+
+describe('whenLabel', () => {
+  it('joins the day and time of day that are known', () => {
+    expect(whenLabel({ day: '2026-12-19', time_slot: 'tarde' })).toBe('Sáb 19/12 · tarde')
+    expect(whenLabel({ day: 'sábado', time_slot: null })).toBe('')
+    expect(whenLabel({ day: null, time_slot: 'a la noche' })).toBe('a la noche')
   })
 })
 

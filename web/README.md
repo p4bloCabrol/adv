@@ -12,7 +12,8 @@ The installable web app (stage 5, D-02, D-26): React + Vite, plain CSS, built fr
 Commands (from `web/`):
 
 - `npm run dev -- --host`: the app on http://localhost:5173 and on the LAN, for the phone. `/api` goes to the local API (`uv run uvicorn api.main:app --reload`).
-- `npm run build`, `npm test`, `npm run lint`. Run the whole suite with `npm test`: on Windows, `npx vitest run <one file>` right after editing sometimes fails with "Cannot read properties of undefined (reading 'config')", while the full run passes (seen 2026-12-17).
+- `npm run build`, `npm test`, `npm run lint`. On Windows, right after editing, Vitest sometimes fails every file with "Cannot read properties of undefined (reading 'config')" before running any test: wait a few seconds and run it again (seen 2026-12-17 and 2026-12-18, with `npm test` and with one file). If it keeps failing, `npx vitest run --no-cache` once cleared it (2026-12-18, with the dev server running).
+- Tests: pure logic and what a component shows run in Node (`*.test.ts`, and `*.test.tsx` rendered with `react-dom/server`). Taps, keys and focus run on jsdom with Testing Library (D-29): name the file `*.interaction.test.tsx` and start it with `// @vitest-environment jsdom`. Find things by role and name, as a person would. Shared plans and profiles for tests live in `src/test/fixtures.ts`. `src/components/rules.test.ts` fails if a component has no test, or reacts to the user and has no interaction test.
 - `npm run types`: regenerate `src/api/schema.d.ts` after an API change (CI checks it).
 
 The map needs `VITE_GOOGLE_MAPS_EMBED_KEY` in the repo's `.env` (see `.env.example`).

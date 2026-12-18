@@ -17,7 +17,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-from ingestion.safety import has_url_tricks
+from ingestion.safety import host_of, is_safe_source_url
 
 USER_AGENT = "adonde-vamos-bot/0.1 (+https://github.com/p4bloCabrol/adv)"
 REQUEST_PAUSE_SECONDS = 2.0
@@ -147,7 +147,7 @@ class PoliteClient:
 
     @property
     def host(self) -> str:
-        return (urlsplit(self.base_url).hostname or "").lower()
+        return host_of(self.base_url)
 
     def _get(self, url: str, max_bytes: int, truncate: bool = False) -> Fetched:
         """GET within the source's host, following up to MAX_REDIRECTS redirects by hand.
@@ -156,12 +156,7 @@ class PoliteClient:
         by it. `truncate` cuts an oversized body instead of refusing it (for robots.txt).
         """
         for hop in range(MAX_REDIRECTS + 1):
-            parts = urlsplit(url)
-            if (
-                parts.scheme != "https"
-                or (parts.hostname or "").lower() != self.host
-                or has_url_tricks(url)
-            ):
+            if not is_safe_source_url(url, self.host):
                 raise UnsafeResponse(f"{url} is not a plain https URL on {self.host}")
             if hop and self._robots is not None and not self._robots.can_fetch(USER_AGENT, url):
                 raise CrawlNotAllowed(f"robots.txt disallows {url} (reached by a redirect)")

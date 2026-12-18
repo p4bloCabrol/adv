@@ -18,6 +18,7 @@ from langchain.chat_models import init_chat_model
 from langchain_core.exceptions import ModelRefusalError
 
 from agent.guards import GATE_CLOSED, model_classifier, safeguards
+from agent.memory import Memory, recall
 from agent.schemas import MAX_INTRO_CHARS, Kind, Plan, Recommendation, Risk
 from agent.tools import Returned, event_where, make_tools
 from ingestion import store
@@ -57,6 +58,11 @@ How to answer:
 - An outing is usually an activity plus eating something: call search_places (at most 2
   calls, each one costs money) for a place to eat or a snack (merienda) near the activity,
   in the same city, and pair them in a two-step plan.
+- Call outing_history once, before planning: it says how this group's earlier outings went.
+  Search results at a venue they logged carry "last_outing". Avoid venues where they "se
+  clavaron" unless the user asks for them or there is no other option, and say it in the
+  explanation when the history changes the recommendation. The code also adds the history's
+  signals and raises the risk of those venues: don't write signals about earlier outings.
 - Return kind "plans" with 1 to 3 plans of 1 to 3 steps each, lowest risk first. A short or
   free request deserves at least one one-step plan.
 - Every step cites one event_id or one place_id a tool returned, never both. An event
@@ -102,6 +108,7 @@ def recommend(
     history: list[dict] | None = None,
     classify: Callable[[str], bool] | None = None,
     places_client: httpx.Client | None = None,
+    outings: list[dict] | None = None,
 ) -> Recommendation:
     """Plans, a question or out of scope for one request. Raises if the agent gave no answer."""
     for kind, value in stream_recommendation(
@@ -112,6 +119,7 @@ def recommend(
         history=history,
         classify=classify,
         places_client=places_client,
+        outings=outings,
     ):
         if kind == "answer":
             return value
@@ -127,12 +135,15 @@ def stream_recommendation(
     history: list[dict] | None = None,
     classify: Callable[[str], bool] | None = None,
     places_client: httpx.Client | None = None,
+    outings: list[dict] | None = None,
 ) -> Iterator[tuple[str, str | Recommendation]]:
     """Run the agent on one request, yielding ("progress", tool_name) as each tool is called,
     then ("answer", Recommendation) last. `history` holds the session's earlier turns as
-    {role, content}, oldest first. Raises if the agent ends without an answer."""
+    {role, content}, oldest first; `outings` is the device's outing log (store.device_history,
+    D-28). Raises if the agent ends without an answer."""
     returned = backed_by_history(connection, history or [])
-    tools = make_tools(connection, now, returned, places_client)
+    memory = Memory.from_history(connection, outings or [])
+    tools = make_tools(connection, now, returned, places_client, memory)
     agent = build_agent(model, tools, classify or model_classifier(model), now)
     messages = [*(history or []), {"role": "user", "content": text}]
     answer = None
@@ -156,29 +167,43 @@ def stream_recommendation(
         return
     if answer is None:
         raise RuntimeError("the agent ended without an answer (call limit reached?)")
-    yield "answer", keep_backed_plans(answer, returned)
+    yield "answer", keep_backed_plans(answer, returned, memory)
+
+
+def earlier_answers(messages: list[dict]) -> list[Recommendation]:
+    """The assistant's answers stored in a chat, oldest first; one that doesn't parse (an
+    older format) is skipped. Used by the agent and the API alike (stage 6 audit)."""
+    answers = []
+    for message in messages:
+        if message["role"] != "assistant":
+            continue
+        try:
+            answers.append(Recommendation.model_validate_json(message["content"]))
+        except ValueError:
+            continue
+    return answers
 
 
 def backed_by_history(connection: sqlite3.Connection, history: list[dict]) -> Returned:
     """Events cited in the session's earlier answers count as returned, read again from our
-    database: a follow-up like "el mismo plan sin la merienda" may reuse them. Places don't:
-    nothing from Google is stored (D-06), so the model must search them again."""
+    database in one query: a follow-up like "el mismo plan sin la merienda" may reuse them.
+    Places don't: nothing from Google is stored (D-06), so the model must search them again."""
+    cited = [
+        step.event_id
+        for earlier in earlier_answers(history)
+        for plan in earlier.plans
+        for step in plan.steps
+        if step.event_id
+    ]
     returned = Returned()
-    for message in history:
-        if message["role"] != "assistant":
-            continue
-        try:
-            earlier = Recommendation.model_validate_json(message["content"])
-        except ValueError:
-            continue
-        for step in (s for plan in earlier.plans for s in plan.steps if s.event_id):
-            event = store.find_event(connection, step.event_id)
-            if event is not None:
-                returned.events[step.event_id] = event_where(event)
+    for event_id, event in store.find_events_by_id(connection, cited).items():
+        returned.events[event_id] = event_where(event)
     return returned
 
 
-def keep_backed_plans(answer: Recommendation, returned: Returned) -> Recommendation:
+def keep_backed_plans(
+    answer: Recommendation, returned: Returned, memory: Memory | None = None
+) -> Recommendation:
     """Enforce in code what the schema can't, and fill in what the model must not write.
 
     - Plans citing an event or place no tool returned are dropped.
@@ -186,6 +211,8 @@ def keep_backed_plans(answer: Recommendation, returned: Returned) -> Recommendat
     - The group's city is Paraná unless the request said otherwise (D-23). A plan with a
       step in the other city crosses the tunnel: it gets a signal against, and it ranks
       after the plans in the group's city (plan B), then by risk. At most 3 are kept.
+    - The group's outing log (D-28): a venue where they "se clavaron" is never low risk,
+      and each logged outcome worth saying becomes a signal. Applied before ranking.
     - If no plan is left, the answer becomes a question. A question answer always carries
       a question; other kinds carry none.
     """
@@ -201,6 +228,8 @@ def keep_backed_plans(answer: Recommendation, returned: Returned) -> Recommendat
             update={"origin_city": origin, "origin_city_assumed": assumed}
         )
         placed = [_place(plan, returned, origin) for plan in plans]
+        if memory is not None:
+            placed = [recall(plan, memory, returned) for plan in placed]
         ranked = sorted(placed, key=lambda plan: (plan.crosses_tunnel, RISK_ORDER[plan.risk]))
         return answer.model_copy(
             update={"intro": intro, "question": None, "profile": profile, "plans": ranked[:3]}
@@ -252,11 +281,8 @@ def _place(plan: Plan, returned: Returned, origin: City) -> Plan:
 
 
 def _is_about_the_tunnel(signal: str) -> bool:
-    text = signal.lower()
-    return any(
-        phrase in text
-        for phrase in ("túnel", "tunel", "cruzar a santa fe", "cruzar a paraná", "cruzar a parana")
-    )
+    text = store.normalize(signal)  # no accents or case: "Túnel" and "tunel" alike
+    return any(phrase in text for phrase in ("tunel", "cruzar a santa fe", "cruzar a parana"))
 
 
 def _is_backed(plan: Plan, returned: Returned) -> bool:

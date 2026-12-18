@@ -276,3 +276,55 @@ def test_never_more_admitted_than_the_limits_allow(gets_plans: list, messages: i
         assert admitted <= messages
     if plans:
         assert plans_given <= plans
+
+
+# --- Stage 6: outing memory (D-28) ---
+
+
+@given(
+    st.sampled_from(["low", "medium", "high"]),
+    st.sampled_from(["great", "ok", "bad"]),
+    st.lists(st.sampled_from(["wait", "noise", "weather", "food", "kids"]), max_size=5),
+    # Signals that can't be about earlier outings: those give way to the log (D-28).
+    st.lists(st.text(alphabet="bcdfgh xyz", min_size=1, max_size=10), max_size=3),
+)
+def test_memory_never_lowers_a_risk_or_drops_a_signal(risk, result, hated, signals):
+    from agent.memory import Memory, Visit, recall
+    from agent.schemas import Risk
+
+    plan = Plan(
+        title="x",
+        risk=risk,
+        signals_for=signals,
+        signals_against=signals,
+        explanation="x",
+        steps=[Step(name="Bar", detail="x", cost="paid", place_id="ChIJ1")],
+    )
+    returned = Returned()
+    returned.places["ChIJ1"] = Where("Bar", "Calle 1", City.PARANA, "Bar")
+    memory = Memory(latest={("place", "ChIJ1"): Visit(result, tuple(dict.fromkeys(hated)))})
+
+    after = recall(plan, memory, returned)
+
+    order = [Risk.LOW, Risk.MEDIUM, Risk.HIGH]
+    assert order.index(after.risk) >= order.index(plan.risk)
+    if result == "bad":
+        assert after.risk != Risk.LOW
+    assert after.signals_for[: len(signals)] == signals
+    assert after.signals_against[: len(signals)] == signals
+    assert len(after.signals_for) + len(after.signals_against) <= 2 * len(signals) + 1
+
+
+@given(
+    st.one_of(st.none(), st.text(max_size=20), dates_near_today.map(dt.date.isoformat)),
+    dates_near_today,
+)
+def test_an_outing_day_is_always_a_date_whatever_the_model_wrote(day, chosen):
+    from agent.memory import _outing_day
+
+    result = _outing_day({"day": day, "chosen_at": f"{chosen.isoformat()}T20:00:00"})
+    parsed = dt.date.fromisoformat(result)  # always a real date
+    try:
+        assert parsed == dt.date.fromisoformat(day or "")
+    except ValueError:
+        assert parsed == chosen  # not a date: the day the plan was chosen

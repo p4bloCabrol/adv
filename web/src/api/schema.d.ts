@@ -112,6 +112,12 @@ export interface components {
             /** @description Plans, a question, or out of scope. */
             recommendation: components["schemas"]["Recommendation"];
         };
+        /**
+         * Aspect
+         * @description What the "¿Cómo les fue?" map rates (D-28).
+         * @enum {string}
+         */
+        Aspect: "wait" | "place" | "food" | "noise" | "price" | "service" | "kids" | "weather";
         /** ChatRequest */
         ChatRequest: {
             /**
@@ -159,6 +165,11 @@ export interface components {
              */
             detail: string;
         };
+        /**
+         * Feeling
+         * @enum {string}
+         */
+        Feeling: "liked" | "neutral" | "hated";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -205,10 +216,12 @@ export interface components {
             /** @description How it went. */
             result: components["schemas"]["Result"];
             /**
-             * Reasons
-             * @description What mattered most.
+             * Aspects
+             * @description How each aspect went.
              */
-            reasons: components["schemas"]["Reason"][];
+            aspects: {
+                [key: string]: components["schemas"]["Feeling"];
+            };
             /**
              * Spend Per Person Ars
              * @description Actual spend per person, in pesos.
@@ -407,11 +420,6 @@ export interface components {
             label: string;
         };
         /**
-         * Reason
-         * @enum {string}
-         */
-        Reason: "wait" | "noise" | "price" | "nothing_for_kids" | "service" | "food";
-        /**
          * Recommendation
          * @description The whole answer: plans, a question when a key fact is missing, or out of scope.
          */
@@ -438,6 +446,7 @@ export interface components {
         };
         /**
          * Result
+         * @description How an outing went: great (salió bárbaro), ok (zafó) or bad (nos clavamos).
          * @enum {string}
          */
         Result: "great" | "ok" | "bad";
@@ -446,10 +455,12 @@ export interface components {
             /** @description great (salió bárbaro), ok (zafó) or bad (nos clavamos). */
             result: components["schemas"]["Result"];
             /**
-             * Reasons
-             * @description What mattered most, several at once.
+             * Aspects
+             * @description How each aspect went (liked, neutral or hated); blank ones are left out.
              */
-            reasons?: components["schemas"]["Reason"][];
+            aspects?: {
+                [key: string]: components["schemas"]["Feeling"];
+            };
             /**
              * Spend Per Person Ars
              * @description Actual spend per person, in pesos.

@@ -18,6 +18,8 @@ Read by Claude Code's `/code-review` (D-20). `CLAUDE.md` is read too; this file 
 - **Web (stage 5 on):** event text comes from third-party sites through a model: render it as text, never as HTML (no `dangerouslySetInnerHTML`), and link only URLs that passed `safety.py`.
 - **API (stage 4 on):** `/docs` and `/redoc` are never disabled (D-12).
 - **Language:** code in English, UI text in Spanish (D-13).
+- **Reuse:** new code that does what something already in the repo does (a helper, a component, a query) is reported with the path of the existing one. A block repeated in two or more places should be one component or function.
+- **Web components:** each component in `web/src/components/` has a test; one that reacts to taps, keys or focus also has an interaction test (D-29).
 - **Tests:** they check real behavior, not that a fake returns what it was told. A bug found with real data or in review leaves a test that fails without the fix. No `Any`, `cast()` or `# type: ignore` without a comment saying why.
 - **Commits and PRs:** no AI attribution lines.
 

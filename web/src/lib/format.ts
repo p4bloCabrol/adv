@@ -68,7 +68,7 @@ export function profileChips(profile: Profile): Chip[] {
   } else if (profile.kids) {
     chips.push({ label: `${profile.kids} ${profile.kids === 1 ? 'chico' : 'chicos'}` })
   }
-  const when = [dayLabel(profile.day), profile.time_slot].filter(Boolean).join(' · ')
+  const when = whenLabel(profile)
   if (when) chips.push({ label: when })
   if (profile.transport) chips.push({ label: capitalize(profile.transport) })
   if (profile.budget_cap_ars != null) chips.push({ label: `Hasta ${money(profile.budget_cap_ars)}` })
@@ -81,6 +81,11 @@ export function profileChips(profile: Profile): Chip[] {
     )
   }
   return chips
+}
+
+/** "Sáb 19/12 · tarde": the outing's day and time of day, whichever is known; '' if neither. */
+export function whenLabel(profile: Pick<Profile, 'day' | 'time_slot'>): string {
+  return [dayLabel(profile.day), profile.time_slot].filter(Boolean).join(' · ')
 }
 
 /** "Sáb 19/12" from "2026-12-19"; null for anything else. */

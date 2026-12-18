@@ -7,10 +7,9 @@ import { cityName } from './format'
 
 const BASE = 'https://www.google.com/maps/embed/v1'
 
+/** A step as a stop on the embedded map: a Google place by its ID, an event by placeText. */
 export function stopOf(step: Step): string | null {
-  if (step.place_id) return `place_id:${step.place_id}`
-  const parts = [step.venue, step.address, cityName(step.city)].filter(Boolean)
-  return parts.length ? [...parts, 'Argentina'].join(', ') : null
+  return step.place_id ? `place_id:${step.place_id}` : placeText(step)
 }
 
 /** The iframe URL, or null when the plan has no step with a known place or no key is set. */

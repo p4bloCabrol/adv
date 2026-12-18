@@ -11,14 +11,14 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 import httpx
 from bs4 import BeautifulSoup
 
 from ingestion.fetch import CrawlNotAllowed
 from ingestion.models import City
-from ingestion.safety import has_url_tricks
+from ingestion.safety import host_of, is_safe_source_url
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ class Source:
     @property
     def host(self) -> str:
         """The only host this source may be crawled on or link to (D-21)."""
-        return (urlsplit(self.start_url).hostname or "").lower()
+        return host_of(self.start_url)
 
 
 SANTA_FE = Source(
@@ -69,20 +69,14 @@ def links_matching(html: str, base_url: str, pattern: re.Pattern[str]) -> list[s
     happens to match (e.g. https://other.example/landingsagenda/x) is never followed (D-21).
     """
     soup = BeautifulSoup(html, "html.parser")
-    host = (urlsplit(base_url).hostname or "").lower()
+    host = host_of(base_url)
     seen: dict[str, None] = {}
     for link in soup.find_all("a", href=True):
         try:
             url = urljoin(base_url, link["href"])
-            parts = urlsplit(url)
         except ValueError:  # malformed href
             continue
-        same_site = (
-            parts.scheme == "https"
-            and (parts.hostname or "").lower() == host
-            and not has_url_tricks(url)
-        )
-        if same_site and pattern.search(url):
+        if is_safe_source_url(url, host) and pattern.search(url):
             seen.setdefault(url, None)
     return list(seen)
 

@@ -82,6 +82,12 @@ def test_links_to_other_sites_with_a_matching_path_are_never_followed() -> None:
     assert found == ["https://www.parana.gob.ar/landingsagenda/real"]
 
 
+def test_a_link_to_another_port_is_never_followed() -> None:
+    # Found in the stage 6 audit: links_matching had its own copy of the check, without the port.
+    html = '<a href="https://www.parana.gob.ar:8443/landingsagenda/otro">x</a>'
+    assert links_matching(html, "https://www.parana.gob.ar/agenda", PARANA.detail_pattern) == []
+
+
 def test_links_with_parser_tricks_are_never_followed() -> None:
     # Found in code review: "\\@" makes Python and browsers disagree on the host.
     html = '<a href="https://evil.example\\@www.parana.gob.ar/landingsagenda/x">x</a>'

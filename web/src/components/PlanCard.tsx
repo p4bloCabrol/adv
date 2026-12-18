@@ -1,7 +1,6 @@
 import type { Plan, Profile } from '../api/client'
-import { planSummary, riskLabel, tunnelNotice } from '../lib/format'
-import { ShareButton } from './ShareButton'
-import { Steps } from './Steps'
+import { planSummary, riskLabel } from '../lib/format'
+import { PlanSteps } from './PlanSteps'
 
 export function PlanCard({
   plan,
@@ -20,7 +19,6 @@ export function PlanCard({
   onChoose: () => void
   onChange: () => void
 }) {
-  const tunnel = tunnelNotice(plan, profile.origin_city)
   return (
     <article className="plan">
       <header className="plan-head">
@@ -32,9 +30,7 @@ export function PlanCard({
         <span className={`risk risk-${plan.risk}`}>{riskLabel(plan.risk)}</span>
       </header>
 
-      <Steps steps={plan.steps} />
-
-      {tunnel && <p className="tunnel">{tunnel}</p>}
+      <PlanSteps plan={plan} origin={profile.origin_city} />
 
       {(plan.signals_for.length > 0 || plan.signals_against.length > 0) && (
         <ul className="signals">
@@ -60,7 +56,6 @@ export function PlanCard({
         <button type="button" className="secondary" onClick={onChange}>
           Cambiar algo
         </button>
-        <ShareButton plan={plan} profile={profile} className="tertiary" />
       </div>
     </article>
   )

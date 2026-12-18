@@ -6,13 +6,12 @@ Every field has a description: FastAPI turns them into the OpenAPI docs at /docs
 from __future__ import annotations
 
 import datetime as dt
-from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
 from agent.guards import MAX_REQUEST_CHARS
-from agent.schemas import Recommendation
+from agent.schemas import Aspect, Feeling, Recommendation, Result  # the outing log's words (D-28)
 from ingestion.models import Cost
 
 DEVICE_ID_PATTERN = r"^[A-Za-z0-9-]{8,64}$"
@@ -86,25 +85,11 @@ class Outing(BaseModel):
     steps: list[OutingStep] = Field(description="The plan's steps, in order.")
 
 
-class Result(StrEnum):
-    GREAT = "great"  # Salió bárbaro
-    OK = "ok"  # Zafó
-    BAD = "bad"  # Nos clavamos
-
-
-class Reason(StrEnum):
-    WAIT = "wait"  # Espera
-    NOISE = "noise"  # Ruido
-    PRICE = "price"  # Precio
-    NOTHING_FOR_KIDS = "nothing_for_kids"  # Nada para los chicos
-    SERVICE = "service"  # Atención
-    FOOD = "food"  # Comida
-
-
 class ResultRequest(BaseModel):
     result: Result = Field(description="great (salió bárbaro), ok (zafó) or bad (nos clavamos).")
-    reasons: list[Reason] = Field(
-        default_factory=list, max_length=6, description="What mattered most, several at once."
+    aspects: dict[Aspect, Feeling] = Field(
+        default_factory=dict,
+        description="How each aspect went (liked, neutral or hated); blank ones are left out.",
     )
     spend_per_person_ars: int | None = Field(
         default=None, ge=0, le=10_000_000, description="Actual spend per person, in pesos."
@@ -113,7 +98,7 @@ class ResultRequest(BaseModel):
 
 class LoggedResult(BaseModel):
     result: Result = Field(description="How it went.")
-    reasons: list[Reason] = Field(description="What mattered most.")
+    aspects: dict[Aspect, Feeling] = Field(description="How each aspect went.")
     spend_per_person_ars: int | None = Field(description="Actual spend per person, in pesos.")
     logged_at: dt.datetime = Field(description="When it was logged.")
 

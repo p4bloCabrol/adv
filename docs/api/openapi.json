@@ -3,7 +3,7 @@
   "info": {
     "title": "¿A dónde vamos? API",
     "description": "Outing plans in Paraná and Santa Fe, ranked by the risk of the outing going badly. Every request carries an `X-Device-Id` header: a random ID the web app keeps on the device. It groups a person's chats, outings and daily limit; it is not authentication.",
-    "version": "0.5.2"
+    "version": "0.6.0"
   },
   "paths": {
     "/chat": {
@@ -346,6 +346,21 @@
         "title": "AnswerEvent",
         "description": "The last event of a successful request."
       },
+      "Aspect": {
+        "type": "string",
+        "enum": [
+          "wait",
+          "place",
+          "food",
+          "noise",
+          "price",
+          "service",
+          "kids",
+          "weather"
+        ],
+        "title": "Aspect",
+        "description": "What the \"¿Cómo les fue?\" map rates (D-28)."
+      },
       "ChatRequest": {
         "properties": {
           "message": {
@@ -427,6 +442,15 @@
           "detail"
         ],
         "title": "ErrorMessage"
+      },
+      "Feeling": {
+        "type": "string",
+        "enum": [
+          "liked",
+          "neutral",
+          "hated"
+        ],
+        "title": "Feeling"
       },
       "HTTPValidationError": {
         "properties": {
@@ -517,13 +541,16 @@
             "$ref": "#/components/schemas/Result",
             "description": "How it went."
           },
-          "reasons": {
-            "items": {
-              "$ref": "#/components/schemas/Reason"
+          "aspects": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Feeling"
             },
-            "type": "array",
-            "title": "Reasons",
-            "description": "What mattered most."
+            "propertyNames": {
+              "$ref": "#/components/schemas/Aspect"
+            },
+            "type": "object",
+            "title": "Aspects",
+            "description": "How each aspect went."
           },
           "spend_per_person_ars": {
             "anyOf": [
@@ -547,7 +574,7 @@
         "type": "object",
         "required": [
           "result",
-          "reasons",
+          "aspects",
           "spend_per_person_ars",
           "logged_at"
         ],
@@ -909,18 +936,6 @@
         "title": "ProgressEvent",
         "description": "Sent while the agent works: one per tool call."
       },
-      "Reason": {
-        "type": "string",
-        "enum": [
-          "wait",
-          "noise",
-          "price",
-          "nothing_for_kids",
-          "service",
-          "food"
-        ],
-        "title": "Reason"
-      },
       "Recommendation": {
         "properties": {
           "kind": {
@@ -972,7 +987,8 @@
           "ok",
           "bad"
         ],
-        "title": "Result"
+        "title": "Result",
+        "description": "How an outing went: great (salió bárbaro), ok (zafó) or bad (nos clavamos)."
       },
       "ResultRequest": {
         "properties": {
@@ -980,14 +996,16 @@
             "$ref": "#/components/schemas/Result",
             "description": "great (salió bárbaro), ok (zafó) or bad (nos clavamos)."
           },
-          "reasons": {
-            "items": {
-              "$ref": "#/components/schemas/Reason"
+          "aspects": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Feeling"
             },
-            "type": "array",
-            "maxItems": 6,
-            "title": "Reasons",
-            "description": "What mattered most, several at once."
+            "propertyNames": {
+              "$ref": "#/components/schemas/Aspect"
+            },
+            "type": "object",
+            "title": "Aspects",
+            "description": "How each aspect went (liked, neutral or hated); blank ones are left out."
           },
           "spend_per_person_ars": {
             "anyOf": [

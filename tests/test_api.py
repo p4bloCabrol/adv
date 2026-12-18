@@ -6,8 +6,7 @@ import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
-from langchain.messages import AIMessage, ToolCall
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain.messages import AIMessage
 
 from agent.schemas import Plan, Recommendation, Step
 from api import main
@@ -15,25 +14,11 @@ from api.export_openapi import OPENAPI_PATH, schema_text
 from api.limits import PLANS_USED, TOO_MANY_MESSAGES, Limits
 from ingestion import store
 from ingestion.dates import LOCAL_TZ
-from ingestion.models import Cost, Event
+from tests.fakes import NOW, FakeModel, answer, call, titeres_id
 
-NOW = dt.datetime(2026, 12, 17, 15, 0, tzinfo=LOCAL_TZ)
 SATURDAY = "2026-12-19"
 DEVICE = {"X-Device-Id": "device-aaaa-1111"}
 OTHER_DEVICE = {"X-Device-Id": "device-bbbb-2222"}
-
-
-class FakeModel(GenericFakeChatModel):
-    def bind_tools(self, tools, **kwargs):
-        return self
-
-
-def call(name: str, args: dict, n: int = 1) -> AIMessage:
-    return AIMessage(content="", tool_calls=[ToolCall(name=name, args=args, id=f"call_{n}")])
-
-
-def answer(rec: Recommendation) -> AIMessage:
-    return call("Recommendation", json.loads(rec.model_dump_json()), 9)
 
 
 class Script:
@@ -55,23 +40,6 @@ class Script:
 
         object.__setattr__(model, "_generate", recording)
         return model
-
-
-@pytest.fixture
-def db():
-    connection = store.connect(":memory:", across_threads=True)
-    titeres = Event(
-        title="Títeres en el parque",
-        start_date=dt.date(2026, 12, 19),
-        start_time=dt.time(18, 0),
-        venue="Parque Urquiza",
-        cost=Cost.FREE,
-        kid_friendly=True,
-        source_url="https://www.parana.gob.ar/landingsagenda/titeres",
-    )
-    store.save_events(connection, [titeres], "parana_municipal", "parana", NOW)
-    yield connection
-    connection.close()
 
 
 @pytest.fixture
@@ -99,12 +67,8 @@ def client(db, script, limits):
     main.app.dependency_overrides.clear()
 
 
-def event_id(db: sqlite3.Connection) -> str:
-    return db.execute("SELECT dedupe_key FROM events").fetchone()[0]
-
-
 def plans_answer(db) -> Recommendation:
-    step = Step(name="Títeres", detail="Función", cost="free", event_id=event_id(db))
+    step = Step(name="Títeres", detail="Función", cost="free", event_id=titeres_id(db))
     plan = Plan(
         title="Títeres",
         risk="low",
@@ -272,6 +236,17 @@ def chosen(client, db, script) -> tuple[str, dict]:
     return session_id, response.json()
 
 
+def test_choosing_never_falls_back_to_an_earlier_answer(client, db, script) -> None:
+    """Found in the stage 6 audit review: an unreadable latest answer made "Vamos con este
+    plan" save the plan with that number from an earlier answer, not the one on screen."""
+    session_id, _ = chosen(client, db, script)
+    store.add_turn(db, session_id, "otra cosa", "{not a recommendation", "2026-12-17T16:00:00")
+    response = client.post(
+        "/outings", json={"session_id": session_id, "plan_index": 0}, headers=DEVICE
+    )
+    assert response.status_code == 404
+
+
 def test_choosing_a_plan_saves_it_from_the_stored_answer(client, db, script) -> None:
     _, outing = chosen(client, db, script)
     assert (outing["day"], outing["title"]) == (SATURDAY, "Títeres")
@@ -279,7 +254,7 @@ def test_choosing_a_plan_saves_it_from_the_stored_answer(client, db, script) -> 
         {
             "time": None,
             "cost": "free",
-            "event_id": event_id(db),
+            "event_id": titeres_id(db),
             "event_title": "Títeres en el parque",  # from our agenda, not the model's "Títeres"
             "place_id": None,
         }
@@ -351,22 +326,58 @@ def test_logging_a_result_shows_in_the_history(client, db, script) -> None:
     url = f"/outings/{outing['id']}/result"
     first = client.post(
         url,
-        json={"result": "bad", "reasons": ["wait", "wait", "noise"], "spend_per_person_ars": 5000},
+        json={
+            "result": "bad",
+            "aspects": {"wait": "hated", "food": "liked", "weather": "neutral"},
+            "spend_per_person_ars": 5000,
+        },
         headers=DEVICE,
     )
-    assert first.status_code == 200 and first.json()["reasons"] == ["wait", "noise"]
+    assert first.status_code == 200
+    assert first.json()["aspects"] == {"wait": "hated", "food": "liked", "weather": "neutral"}
+    [entry] = client.get("/history", headers=DEVICE).json()
+    assert entry["result"]["aspects"] == {"wait": "hated", "food": "liked", "weather": "neutral"}
     client.post(url, json={"result": "ok"}, headers=DEVICE)  # logging again replaces it
 
     [entry] = client.get("/history", headers=DEVICE).json()
     assert (entry["id"], entry["title"]) == (outing["id"], "Títeres")
-    assert (entry["result"]["result"], entry["result"]["reasons"]) == ("ok", [])
+    assert (entry["result"]["result"], entry["result"]["aspects"]) == ("ok", {})
+
+
+def test_the_agent_reads_this_device_outings_and_no_other(
+    client, db, script, limits, monkeypatch
+) -> None:
+    """D-28: /chat hands the agent the device's outing log, never another device's."""
+    limits["value"] = Limits(messages=10, plans=5, salt="test-salt")
+    _, outing = chosen(client, db, script)
+    client.post(
+        f"/outings/{outing['id']}/result",
+        json={"result": "bad", "aspects": {"wait": "hated"}},
+        headers=DEVICE,
+    )
+    seen: list = []
+    real = main.stream_recommendation
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs["outings"])
+        yield from real(*args, **kwargs)
+
+    monkeypatch.setattr(main, "stream_recommendation", spy)
+    for headers in (DEVICE, OTHER_DEVICE):
+        script.turns.append(question_turns())
+        chat(client, "sábado", headers=headers)
+
+    mine, theirs = seen
+    assert [(o["id"], o["result"]["result"]) for o in mine] == [(outing["id"], "bad")]
+    assert theirs == []
 
 
 @pytest.mark.parametrize(
     "body",
     [
         {"result": "regular"},
-        {"result": "great", "reasons": ["weather"]},
+        {"result": "great", "aspects": {"mood": "liked"}},
+        {"result": "great", "aspects": {"wait": "so-so"}},
         {"result": "great", "spend_per_person_ars": -1},
     ],
 )
@@ -655,7 +666,9 @@ def test_leaving_mid_stream_gives_the_plans_slot_back(db, script, limits) -> Non
 
     who = limits["value"].who("device-aaaa-1111", "testclient")
     store.create_session(db, "33333333-3333-3333-3333-333333333333", "device-aaaa-1111", "t")
-    context = ChatContext("33333333-3333-3333-3333-333333333333", [], who, "2026-12-17")
+    context = ChatContext(
+        "33333333-3333-3333-3333-333333333333", [], who, "2026-12-17", "device-aaaa-1111"
+    )
     script.turns.append(plans_turns(db))
     dependency = hold_for_request(context, db, limits["value"])
     hold = next(dependency)

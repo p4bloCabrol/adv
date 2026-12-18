@@ -24,6 +24,34 @@ class Kind(StrEnum):
     OUT_OF_SCOPE = "out_of_scope"
 
 
+# The outing log's words (D-10, D-28): here because the API logs them and the agent reads them.
+class Result(StrEnum):
+    """How an outing went: great (salió bárbaro), ok (zafó) or bad (nos clavamos)."""
+
+    GREAT = "great"  # Salió bárbaro
+    OK = "ok"  # Zafó
+    BAD = "bad"  # Nos clavamos
+
+
+class Aspect(StrEnum):
+    """What the "¿Cómo les fue?" map rates (D-28)."""
+
+    WAIT = "wait"  # Espera
+    PLACE = "place"  # Lugar
+    FOOD = "food"  # Comida
+    NOISE = "noise"  # Ruido
+    PRICE = "price"  # Precio
+    SERVICE = "service"  # Atención
+    KIDS = "kids"  # Para los chicos
+    WEATHER = "weather"  # Clima: logged, never counted against a venue
+
+
+class Feeling(StrEnum):
+    LIKED = "liked"  # Me gustó
+    NEUTRAL = "neutral"  # Neutro
+    HATED = "hated"  # Lo odié
+
+
 class Risk(StrEnum):
     LOW = "low"
     MEDIUM = "medium"

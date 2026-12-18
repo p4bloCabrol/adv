@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/) as described in [D-11](docs/decisions/D-11-branches-and-semver.md): `0.N.0` closes stage N, and `1.0.0` is the published demo.
 
+## [Unreleased]
+
+### Changed
+- The "Compartir" button is hidden until the app is published and has logins (D-27). Google's terms don't allow taking Places content out of the app, and even the plan's title can name a Places venue. The way they allow is a link to the plan inside the app, which needs the published site and logins.
+
 ## [0.5.2] - 2026-12-17
 
 Share a plan as text (D-27).

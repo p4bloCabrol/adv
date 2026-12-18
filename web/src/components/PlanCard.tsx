@@ -1,6 +1,5 @@
 import type { Plan, Profile } from '../api/client'
 import { planSummary, riskLabel, tunnelNotice } from '../lib/format'
-import { ShareButton } from './ShareButton'
 import { Steps } from './Steps'
 
 export function PlanCard({
@@ -60,7 +59,6 @@ export function PlanCard({
         <button type="button" className="secondary" onClick={onChange}>
           Cambiar algo
         </button>
-        <ShareButton plan={plan} profile={profile} className="tertiary" />
       </div>
     </article>
   )

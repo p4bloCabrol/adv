@@ -12,26 +12,28 @@ import datetime as dt
 import sqlite3
 from dataclasses import dataclass, field
 
-from agent.schemas import Plan, Risk
+from agent.schemas import Aspect, Feeling, Plan, Result, Risk
 from agent.tools import Returned, Where, event_where
 from ingestion import store
 
 MAX_OUTINGS = 10
 
-RESULTS = {"great": "salió bárbaro", "ok": "zafó", "bad": "nos clavamos"}
-FEELINGS = {"liked": "me gustó", "neutral": "neutro", "hated": "lo odié"}
+# Spanish words for the log's values (agent/schemas.py), keyed by them: stored values are the
+# same strings, so they look these maps up directly.
+RESULTS = {Result.GREAT: "salió bárbaro", Result.OK: "zafó", Result.BAD: "nos clavamos"}
+FEELINGS = {Feeling.LIKED: "me gustó", Feeling.NEUTRAL: "neutro", Feeling.HATED: "lo odié"}
 # Names for the tool, and the same in a sentence ("no les gustó: la espera, el ruido").
 ASPECTS = {
-    "wait": ("Espera", "la espera"),
-    "place": ("Lugar", "el lugar"),
-    "food": ("Comida", "la comida"),
-    "noise": ("Ruido", "el ruido"),
-    "price": ("Precio", "el precio"),
-    "service": ("Atención", "la atención"),
-    "kids": ("Para los chicos", "lo que había para los chicos"),
-    "weather": ("Clima", "el clima"),
+    Aspect.WAIT: ("Espera", "la espera"),
+    Aspect.PLACE: ("Lugar", "el lugar"),
+    Aspect.FOOD: ("Comida", "la comida"),
+    Aspect.NOISE: ("Ruido", "el ruido"),
+    Aspect.PRICE: ("Precio", "el precio"),
+    Aspect.SERVICE: ("Atención", "la atención"),
+    Aspect.KIDS: ("Para los chicos", "lo que había para los chicos"),
+    Aspect.WEATHER: ("Clima", "el clima"),
 }
-NOT_THE_VENUES_FAULT = {"weather"}
+NOT_THE_VENUES_FAULT = {Aspect.WEATHER}
 
 VenueKey = tuple[str, ...]
 
@@ -99,7 +101,7 @@ class Memory:
                 tuple(
                     aspect
                     for aspect in ASPECTS
-                    if logged["aspects"].get(aspect) == "hated"
+                    if logged["aspects"].get(aspect) == Feeling.HATED
                     and aspect not in NOT_THE_VENUES_FAULT
                 ),
             )
@@ -143,8 +145,13 @@ def note(memory: Memory, key: VenueKey | None) -> str | None:
     visit = memory.latest.get(key) if key is not None else None
     if visit is None:
         return None
-    hated = ", ".join(ASPECTS[aspect][1] for aspect in visit.hated)
-    return RESULTS[visit.result] + (f": {hated}" if hated and visit.result != "great" else "")
+    hated = _hated_text(visit)
+    return RESULTS[visit.result] + (f": {hated}" if hated and visit.result != Result.GREAT else "")
+
+
+def _hated_text(visit: Visit) -> str:
+    """What they hated, in a sentence: "la espera, el ruido"; empty if nothing."""
+    return ", ".join(ASPECTS[aspect][1] for aspect in visit.hated)
 
 
 def _step_view(step: dict, where: Where | None) -> dict:
@@ -187,14 +194,14 @@ def recall(plan: Plan, memory: Memory, returned: Returned) -> Plan:
         seen.add(key)
         visit = memory.latest[key]
         name = (where.venue if step.event_id and where and where.venue else None) or step.name
-        hated = ", ".join(ASPECTS[aspect][1] for aspect in visit.hated)
-        if visit.result == "bad":
+        hated = _hated_text(visit)
+        if visit.result == Result.BAD:
             if risk == Risk.LOW:
                 risk = Risk.MEDIUM
             added_against.append(
                 f"La última vez se clavaron en {name}" + (f": {hated}" if hated else "")
             )
-        elif visit.result == "great":
+        elif visit.result == Result.GREAT:
             added_for.append(f"La última vez les fue bárbaro en {name}")
         elif hated:
             added_against.append(f"La última vez en {name} no les gustó: {hated}")

@@ -987,7 +987,8 @@
           "ok",
           "bad"
         ],
-        "title": "Result"
+        "title": "Result",
+        "description": "How an outing went: great (salió bárbaro), ok (zafó) or bad (nos clavamos)."
       },
       "ResultRequest": {
         "properties": {

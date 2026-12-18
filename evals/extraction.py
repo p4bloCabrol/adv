@@ -20,15 +20,14 @@ import os
 import sys
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from langchain_core.callbacks import get_usage_metadata_callback
 
 from ingestion.config import load_env
 from ingestion.extract import DEFAULT_MODEL, default_model, extract_page
 from ingestion.models import City, Event
-from ingestion.safety import safe_events
-from ingestion.store import dedupe_key, normalize
+from ingestion.safety import host_of, safe_events
+from ingestion.store import dedupe_key, hhmm, normalize
 
 ROOT = Path(__file__).parent
 PAGES_DIR = ROOT / "pages"
@@ -39,16 +38,12 @@ MIN_SHORT_VENUE_WORDS = 3
 PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00)}
 
 
-def _time(value: dt.time | None) -> str | None:
-    return value.isoformat(timespec="minutes") if value else None
-
-
 def as_comparable(event: Event, city: str) -> dict:
     return {
         "title": event.title,
         "start_date": event.start_date.isoformat(),
         "end_date": event.end_date.isoformat() if event.end_date else None,
-        "start_time": _time(event.start_time),
+        "start_time": hhmm(event.start_time),
         "cost": event.cost.value,
         "venue": event.venue or None,
         "address": event.address or None,
@@ -313,7 +308,7 @@ def main() -> int:
             extracted[page["page"]] = found or []
             # Production drops events that fail the D-21 checks; scoring keeps them, but the
             # report says how many production would have rejected.
-            _, dropped = safe_events(found or [], urlsplit(page["url"]).hostname or "")
+            _, dropped = safe_events(found or [], host_of(page["url"]))
             rejected_by_safety += dropped
             print(f"{page['page']}: {len(extracted[page['page']])} events", flush=True)
     seconds = time.monotonic() - started

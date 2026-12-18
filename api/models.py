@@ -6,13 +6,12 @@ Every field has a description: FastAPI turns them into the OpenAPI docs at /docs
 from __future__ import annotations
 
 import datetime as dt
-from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
 from agent.guards import MAX_REQUEST_CHARS
-from agent.schemas import Recommendation
+from agent.schemas import Aspect, Feeling, Recommendation, Result  # the outing log's words (D-28)
 from ingestion.models import Cost
 
 DEVICE_ID_PATTERN = r"^[A-Za-z0-9-]{8,64}$"
@@ -84,31 +83,6 @@ class Outing(BaseModel):
     day: str | None = Field(description="The outing's date as YYYY-MM-DD, if known.")
     title: str = Field(description="The plan's title.")
     steps: list[OutingStep] = Field(description="The plan's steps, in order.")
-
-
-class Result(StrEnum):
-    GREAT = "great"  # Salió bárbaro
-    OK = "ok"  # Zafó
-    BAD = "bad"  # Nos clavamos
-
-
-class Aspect(StrEnum):
-    """What the "¿Cómo les fue?" map rates (D-28)."""
-
-    WAIT = "wait"  # Espera
-    PLACE = "place"  # Lugar
-    FOOD = "food"  # Comida
-    NOISE = "noise"  # Ruido
-    PRICE = "price"  # Precio
-    SERVICE = "service"  # Atención
-    KIDS = "kids"  # Para los chicos
-    WEATHER = "weather"  # Clima: logged, never counted against a venue
-
-
-class Feeling(StrEnum):
-    LIKED = "liked"  # Me gustó
-    NEUTRAL = "neutral"  # Neutro
-    HATED = "hated"  # Lo odié
 
 
 class ResultRequest(BaseModel):

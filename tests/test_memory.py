@@ -4,15 +4,13 @@ import datetime as dt
 import json
 import sqlite3
 
-import pytest
-
 from agent.core import keep_backed_plans, recommend
 from agent.memory import MAX_OUTINGS, Memory, venue_key
 from agent.schemas import Plan, Recommendation, Risk, Step
 from agent.tools import Returned, Where
 from ingestion import store
 from ingestion.models import City
-from tests.test_agent import (
+from tests.fakes import (
     NOW,
     SATURDAY,
     answer,
@@ -22,22 +20,11 @@ from tests.test_agent import (
     places_client,
     scripted,
     titeres_id,
+    tools_by_name,
 )
 
 DEVICE = "device-aaaa-1111"
 PLACE_ID = "ChIJ123"  # the place tests.test_agent.places_client returns: Heladería Costanera
-
-
-@pytest.fixture
-def db():
-    """An agenda with one event, Títeres en el parque, as in tests/test_agent.py."""
-    connection = store.connect(":memory:", across_threads=True)
-    seen = NOW - dt.timedelta(days=1)
-    store.save_events(
-        connection, [event("Títeres en el parque", SATURDAY)], "parana_municipal", "parana", seen
-    )
-    yield connection
-    connection.close()
 
 
 def outing(db, outing_id: str, steps: list[dict], chosen: str, result=None, aspects=None) -> None:
@@ -279,8 +266,6 @@ def test_results_logged_with_reasons_are_migrated_to_aspects(tmp_path) -> None:
 
 def test_search_results_at_a_logged_venue_say_how_it_went(db, monkeypatch) -> None:
     """The model sees the history where it chooses, without matching IDs by itself."""
-    from tests.test_agent import tools_by_name
-
     monkeypatch.setenv("GOOGLE_PLACES_API_KEY", "test-key")
     titeres = titeres_id(db)
     outing(
@@ -404,3 +389,13 @@ def test_events_are_looked_up_in_one_query_and_missing_ones_skipped(db) -> None:
     assert list(found) == [titeres]
     assert found[titeres]["venue"] == "Parque Urquiza"
     assert store.find_events_by_id(db, []) == {}
+
+
+def test_every_value_of_the_log_has_its_spanish_words() -> None:
+    """The enums live in agent/schemas.py; a value added there must get its words here."""
+    from agent.memory import ASPECTS, FEELINGS, RESULTS
+    from agent.schemas import Aspect, Feeling, Result
+
+    assert set(RESULTS) == set(Result)
+    assert set(FEELINGS) == set(Feeling)
+    assert set(ASPECTS) == set(Aspect)

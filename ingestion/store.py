@@ -118,13 +118,18 @@ def normalize(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", ascii_text.lower()).strip()
 
 
+def hhmm(value: dt.time | None) -> str | None:
+    """A time as HH:MM, the way it is stored; None stays None."""
+    return value.isoformat(timespec="minutes") if value else None
+
+
 def dedupe_key(event: Event, city: str) -> str:
     """Same city, day, start time and title: the same event, whichever page it came from.
 
     The start time is part of the key because one show can have several functions the same
     day ("a las 17, 19 y 21 horas"): those are separate events, not duplicates.
     """
-    start_time = event.start_time.isoformat(timespec="minutes") if event.start_time else ""
+    start_time = hhmm(event.start_time) or ""
     return _key(city, event.start_date.isoformat(), start_time, event.title)
 
 
@@ -256,10 +261,8 @@ def save_events(
             "title": event.title,
             "start_date": event.start_date.isoformat(),
             "end_date": event.end_date.isoformat() if event.end_date else None,
-            "start_time": event.start_time.isoformat(timespec="minutes")
-            if event.start_time
-            else None,
-            "end_time": event.end_time.isoformat(timespec="minutes") if event.end_time else None,
+            "start_time": hhmm(event.start_time),
+            "end_time": hhmm(event.end_time),
             "all_day": int(event.all_day),
             "venue": event.venue,
             "address": event.address,

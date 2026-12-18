@@ -5,16 +5,12 @@
  */
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import type { Plan, Profile } from '../api/client'
+import { plan as planWith, PLACE_STEP, PROFILE } from '../test/fixtures'
 import { Confirmation } from './Confirmation'
 import { PlanCard } from './PlanCard'
 
-const plan = {
-  title: 'Cine en Las Tipas', risk: 'low', signals_for: [], signals_against: [], explanation: 'x',
-  crosses_tunnel: false, duration_minutes: 120, total_cost_ars: null,
-  steps: [{ time: '16:00', name: 'Las Tipas', detail: 'x', cost: 'paid', place_id: 'ChIJ1' }],
-} as unknown as Plan
-const profile = { day: '2026-12-19', origin_city: 'parana' } as Profile
+const plan = planWith({ title: 'Cine en Las Tipas', steps: [{ ...PLACE_STEP, name: 'Las Tipas' }] })
+const profile = PROFILE
 const noop = () => {}
 
 describe('sharing stays hidden (D-27)', () => {

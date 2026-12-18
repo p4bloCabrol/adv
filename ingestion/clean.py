@@ -12,6 +12,8 @@ from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
+from ingestion.safety import host_of
+
 _DROP_TAGS = ["script", "style", "noscript", "svg", "form", "nav", "iframe"]
 _PAGE_CHROME = ["header", "footer"]  # dropped only outside an <article> (event cards keep theirs)
 _WIDGET_DOMAINS = (
@@ -37,7 +39,7 @@ _WIDGET_SCHEMES = ("mailto", "tel", "javascript")
 def is_widget_link(url: str) -> bool:
     """Share buttons, contact links and Cloudflare's email obfuscation: not event pages."""
     parts = urlsplit(url)
-    host = (parts.hostname or "").lower()
+    host = host_of(url)
     return (
         parts.scheme in _WIDGET_SCHEMES
         or any(host == domain or host.endswith("." + domain) for domain in _WIDGET_DOMAINS)

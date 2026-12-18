@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { HistoryEntry } from '../api/client'
+import { BLOCKED_STORAGE, memoryStorage } from '../test/storage'
 import { dismissToday, dismissedToday, parseSpend, pendingOuting } from './outings'
 
 function outing(id: string, day: string | null, logged = false, chosen = '2026-12-10T20:00:00'): HistoryEntry {
@@ -60,13 +61,11 @@ describe('parseSpend', () => {
 
 describe('dismissing', () => {
   it('"Ahora no" lasts until the next day, and blocked storage never breaks the app', () => {
-    const memory = new Map<string, string>()
-    const storage = { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => void memory.set(k, v) }
+    const storage = memoryStorage()
     dismissToday(storage, '2026-12-18')
     expect(dismissedToday(storage, '2026-12-18')).toBe(true)
     expect(dismissedToday(storage, '2026-12-19')).toBe(false)
-    const blocked = { getItem: () => { throw new Error('no') }, setItem: () => { throw new Error('no') } }
-    expect(() => dismissToday(blocked, '2026-12-18')).not.toThrow()
-    expect(dismissedToday(blocked, '2026-12-18')).toBe(false)
+    expect(() => dismissToday(BLOCKED_STORAGE, '2026-12-18')).not.toThrow()
+    expect(dismissedToday(BLOCKED_STORAGE, '2026-12-18')).toBe(false)
   })
 })

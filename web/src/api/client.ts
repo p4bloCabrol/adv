@@ -15,6 +15,7 @@ export type ResultRequest = Schemas['ResultRequest']
 export type LoggedResult = Schemas['LoggedResult']
 export type Aspect = Schemas['Aspect']
 export type Feeling = Schemas['Feeling']
+export type Result = Schemas['Result']
 export type ChatEvent = Schemas['ProgressEvent'] | Schemas['AnswerEvent'] | Schemas['ErrorEvent']
 
 export const API = '/api'

@@ -20,7 +20,7 @@ import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request
 from fastapi.sse import EventSourceResponse
 
-from agent.core import default_model, stream_recommendation
+from agent.core import default_model, earlier_answers, stream_recommendation
 from agent.schemas import Kind, Plan, Recommendation
 from api.limits import PLANS_USED, Limits
 from api.models import (
@@ -344,28 +344,28 @@ def choose_plan(
 ) -> Outing:
     if store.session_device(connection, body.session_id) != device_id:
         raise HTTPException(404, NOT_FOUND_SESSION)
-    answers = [
-        Recommendation.model_validate_json(m["content"])
-        for m in store.session_messages(connection, body.session_id)
-        if m["role"] == "assistant"
-    ]
-    plans = answers[-1].plans if answers else []
+    # The latest answer only, the one on screen: if it can't be read, there is no plan to
+    # choose, rather than one from an earlier answer (found in the stage 6 audit review).
+    messages = store.session_messages(connection, body.session_id)
+    assistant = [m for m in messages if m["role"] == "assistant"]
+    latest = earlier_answers(assistant[-1:])
+    plans = latest[0].plans if latest else []
     if body.plan_index >= len(plans):
         raise HTTPException(404, NOT_FOUND_PLAN)
     plan = plans[body.plan_index]
+    # Titles from our own agenda, never the model's wording; all in one query.
+    events = store.find_events_by_id(connection, [s.event_id for s in plan.steps if s.event_id])
     steps = [
         OutingStep(
             time=step.time,
             cost=step.cost,
             event_id=step.event_id,
-            event_title=_event_title(connection, step.event_id),
+            event_title=events[step.event_id]["title"] if step.event_id in events else None,
             place_id=step.place_id,
         )
         for step in plan.steps
     ]
-    outing = Outing(
-        id=str(uuid.uuid4()), day=answers[-1].profile.day, title=plan.title, steps=steps
-    )
+    outing = Outing(id=str(uuid.uuid4()), day=latest[0].profile.day, title=plan.title, steps=steps)
     store.save_outing(
         connection,
         outing.id,
@@ -377,12 +377,6 @@ def choose_plan(
         now.isoformat(),
     )
     return outing
-
-
-def _event_title(connection: sqlite3.Connection, event_id: str | None) -> str | None:
-    """The title from our own agenda data, never the model's wording."""
-    event = store.find_event(connection, event_id) if event_id else None
-    return event["title"] if event else None
 
 
 @app.post(

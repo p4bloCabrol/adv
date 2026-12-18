@@ -1,12 +1,12 @@
 /** Share a plan as text (D-27): the phone's share menu, else the clipboard, else by hand. */
 import type { Plan, Profile } from '../api/client'
-import { cityName, costTag, dayLabel, planSummary, tunnelNotice } from './format'
+import { cityName, costTag, planSummary, tunnelNotice, whenLabel } from './format'
 import { mapsLink } from './maps'
 
 /** The message: title, when, each step with where and cost, the summary and the Maps link. */
 export function shareText(plan: Plan, profile: Profile): string {
   const lines = [plan.title]
-  const when = [dayLabel(profile.day), profile.time_slot].filter(Boolean).join(' · ')
+  const when = whenLabel(profile)
   if (when) lines.push(when)
   lines.push('')
   for (const step of plan.steps) {

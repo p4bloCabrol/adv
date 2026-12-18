@@ -2,6 +2,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EVENT_STEP, PLACE_STEP, plan } from '../test/fixtures'
+import { PlanSteps } from './PlanSteps'
 import { Steps } from './Steps'
 
 afterEach(() => {
@@ -26,6 +27,16 @@ describe('Steps', () => {
     expect(html).not.toContain('step-where')
     expect(html).not.toContain('class="cost"')
     expect(html).toContain('<span class="step-time"></span>')
+  })
+})
+
+describe('PlanSteps', () => {
+  it('shows the steps, and the tunnel notice only when the plan crosses (D-23)', () => {
+    const stays = renderToStaticMarkup(<PlanSteps plan={plan()} origin="parana" />)
+    expect(stays).toContain('Títeres en el parque')
+    expect(stays).not.toContain('class="tunnel"')
+    const crosses = renderToStaticMarkup(<PlanSteps plan={plan({ crosses_tunnel: true })} origin="parana" />)
+    expect(crosses).toContain('<p class="tunnel">Cruza el túnel a Santa Fe</p>')
   })
 })
 

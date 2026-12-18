@@ -446,6 +446,7 @@ export interface components {
         };
         /**
          * Result
+         * @description How an outing went: great (salió bárbaro), ok (zafó) or bad (nos clavamos).
          * @enum {string}
          */
         Result: "great" | "ok" | "bad";

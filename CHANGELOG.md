@@ -15,6 +15,13 @@ Stage 6: outing memory (D-28).
 - `POST /outings/{id}/result` takes a map of `aspects` in place of the `reasons` list. Results logged before are migrated.
 - The web's repeated pieces are shared components (`Bubble`, `ErrorNotice`, `ScreenTitle`, `Choices`, `Ask`). Choices work from the keyboard (one Tab stop, arrow keys) and a new screen opens with focus on its title.
 - Web interaction tests on jsdom with Testing Library (D-29). Every component has a test, and a test in CI fails if one doesn't.
+
+### Fixed
+- Found in the stage 6 audit (the whole repo checked against the current rules):
+  - the crawler checked "a plain https URL on the source's host" in three places, and two of them didn't check the port, so it could follow or fetch `https://host:8443/…`. There is now one check, in `ingestion/safety.py`;
+  - choosing a plan used only the latest answer only by luck: an unreadable latest answer could save a plan from an earlier one;
+  - the embedded map pinned the city center for an event with no venue or address; it now follows the same rule as the shared link.
+- Code repeated in two or more places became one shared piece: the outing vocabulary (`agent/schemas.py`), test fakes (`tests/fakes.py`), event lookups in one query, the "when" label, a plan's steps (`PlanSteps`), time formatting and URL hosts.
 - The "Compartir" button is hidden until the app is published and has logins (D-27). Google's terms don't allow taking Places content out of the app, and even the plan's title can name a Places venue. The way they allow is a link to the plan inside the app, which needs the published site and logins.
 
 ## [0.5.2] - 2026-12-17

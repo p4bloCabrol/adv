@@ -16,3 +16,13 @@ def isolated_raw_dir(tmp_path, monkeypatch):
     from ingestion import run
 
     monkeypatch.setattr(run, "RAW_DIR", tmp_path / "raw")
+
+
+@pytest.fixture
+def db():
+    """An agenda with one event, Títeres en el parque (tests/fakes.py)."""
+    from tests.fakes import agenda
+
+    connection = agenda()
+    yield connection
+    connection.close()

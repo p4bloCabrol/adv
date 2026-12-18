@@ -152,6 +152,19 @@ def test_a_redirect_to_another_site_is_refused_before_following_it() -> None:
     assert requested == ["https://example.org/agenda"]  # evil.example is never contacted
 
 
+def test_a_redirect_to_another_port_is_refused_before_following_it() -> None:
+    # Found in the stage 6 audit: the per-hop check was a copy of safety.py without the port.
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        return httpx.Response(302, headers={"location": "https://example.org:8443/agenda"})
+
+    with pytest.raises(UnsafeResponse):
+        html_client(handler).fetch("https://example.org/agenda")
+    assert requested == ["https://example.org/agenda"]
+
+
 def test_a_same_site_redirect_is_followed() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/agenda":

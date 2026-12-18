@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-import os
 import sqlite3
 from collections.abc import Callable, Iterator
 
@@ -23,7 +22,7 @@ from agent.request import city_in_request, day_in_request
 from agent.schemas import MAX_INTRO_CHARS, Kind, Plan, Profile, Recommendation, Risk
 from agent.tools import Returned, event_where, make_tools
 from ingestion import store
-from ingestion.extract import DEFAULT_MODEL
+from ingestion.extract import model_id
 from ingestion.models import City, Cost
 
 log = logging.getLogger("agent")
@@ -91,8 +90,7 @@ How to answer:
 
 def default_model():
     """The agent model from ADV_MODEL (D-17), with a bounded output (D-18 layer 3)."""
-    model_id = os.environ.get("ADV_MODEL", DEFAULT_MODEL)
-    return init_chat_model(f"anthropic:{model_id}", max_tokens=MAX_OUTPUT_TOKENS)
+    return init_chat_model(f"anthropic:{model_id()}", max_tokens=MAX_OUTPUT_TOKENS)
 
 
 def build_agent(model, tools: list, classify: Callable[[str], bool], now: dt.datetime):

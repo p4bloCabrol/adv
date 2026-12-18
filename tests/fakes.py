@@ -8,7 +8,7 @@ import httpx
 from langchain.messages import AIMessage, ToolCall
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 
-from agent.schemas import Recommendation
+from agent.schemas import Plan, Recommendation, Step
 from agent.tools import make_tools
 from ingestion import store
 from ingestion.dates import LOCAL_TZ
@@ -111,3 +111,39 @@ def places_client(status: int = 200, seen: list | None = None) -> httpx.Client:
         return httpx.Response(status, json={"places": [PLACE]})
 
     return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+# --- Plans and answers, as the model returns them -------------------------------------------
+
+
+def event_step(event_id: str, city: str | None = "parana", cost: str = "free") -> Step:
+    return Step(name="x", detail="x", cost=cost, event_id=event_id, city=city)
+
+
+def place_step(place_id: str, city: str | None = "parana", cost: str = "paid") -> Step:
+    return Step(name="x", detail="x", cost=cost, place_id=place_id, city=city)
+
+
+def plan(
+    *steps: Step,
+    title: str = "Plan",
+    risk: str = "low",
+    signals_for: list[str] | None = None,
+    signals_against: list[str] | None = None,
+    explanation: str = "x",
+    **extra,
+) -> Plan:
+    return Plan(
+        title=title,
+        risk=risk,
+        signals_for=signals_for or [],
+        signals_against=signals_against or [],
+        explanation=explanation,
+        steps=list(steps),
+        **extra,
+    )
+
+
+def plans_answer(*plans: Plan, intro: str = "x", **profile) -> Recommendation:
+    """An answer with plans and the given profile (answer() is the model's turn carrying one)."""
+    return Recommendation(kind="plans", intro=intro, profile=profile, plans=list(plans))

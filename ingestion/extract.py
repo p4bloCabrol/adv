@@ -66,12 +66,16 @@ class StructuredModel(Protocol):
     def invoke(self, messages: list[dict[str, str]]) -> ExtractedEvents: ...
 
 
+def model_id() -> str:
+    """The model both the agent and extraction use: ADV_MODEL, else DEFAULT_MODEL (D-17)."""
+    return os.environ.get("ADV_MODEL", DEFAULT_MODEL)
+
+
 def default_model() -> StructuredModel:
     """Haiku 5.5 with native structured output. Needs ANTHROPIC_API_KEY."""
     from langchain.chat_models import init_chat_model
 
-    model_id = os.environ.get("ADV_MODEL", DEFAULT_MODEL)
-    llm = init_chat_model(f"anthropic:{model_id}", max_tokens=16000)
+    llm = init_chat_model(f"anthropic:{model_id()}", max_tokens=16000)
     return llm.with_structured_output(ExtractedEvents, method="json_schema")
 
 

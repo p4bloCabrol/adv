@@ -23,20 +23,22 @@ import httpx
 from langchain_core.callbacks import get_usage_metadata_callback
 
 from agent.core import default_model, recommend
-from agent.places import CITY_CENTERS, city_near
+from agent.places import city_near
 from agent.request import cities_named
 from agent.schemas import Kind, Recommendation, Risk
 from agent.tools import has_ended, prices_in
-from evals.report import cost_usd, print_report, report_path, tokens
+from evals.report import RunCost, print_report, save, today_stamp
 from ingestion import store
 from ingestion.config import load_env
-from ingestion.extract import DEFAULT_MODEL
+from ingestion.extract import model_id
 from ingestion.models import Event
+from ingestion.sources import SOURCES
 
 ROOT = Path(__file__).parent
 WORLD = ROOT / "agent_world"
 REPORTS_DIR = ROOT / "reports"
-SOURCES = {"parana": "parana_municipal", "santa_fe": "santa_fe_municipal"}
+SOURCE_NAMES = {source.city.value: source.name for source in SOURCES}  # ingestion/sources.py
+assert len(SOURCE_NAMES) == len(SOURCES), "one agenda per city: the eval saves events by city"
 
 # The plan's "How we validate" table; every target is 100% (history is a pass/fail case).
 VALID = "Valid answer"
@@ -63,7 +65,7 @@ def build_agenda(agenda: dict) -> tuple[dt.datetime, sqlite3.Connection]:
     for item in agenda["events"]:
         fields = {key: value for key, value in item.items() if key != "city"}
         city = item["city"]
-        store.save_events(connection, [Event(**fields)], SOURCES[city], city, now)
+        store.save_events(connection, [Event(**fields)], SOURCE_NAMES[city], city, now)
     return now, connection
 
 
@@ -73,16 +75,13 @@ def places_transport(places: list[dict]) -> httpx.Client:
 
     def handler(request: httpx.Request) -> httpx.Response:
         center = json.loads(request.content)["locationBias"]["circle"]["center"]
-        point = (center["latitude"], center["longitude"])
-        city = min(CITY_CENTERS, key=lambda c: _distance(CITY_CENTERS[c], point))
+        city = city_near(center)
+        if city is None:  # a search centered on neither city: nothing, rather than every venue
+            return httpx.Response(200, json={"places": []})
         found = [p for p in places if city_near(p["location"]) == city][:5]
         return httpx.Response(200, json={"places": found})
 
     return httpx.Client(transport=httpx.MockTransport(handler))
-
-
-def _distance(a: tuple[float, float], b: tuple[float, float]) -> float:
-    return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2
 
 
 def outings_for(connection: sqlite3.Connection, case: dict) -> list[dict]:
@@ -248,20 +247,16 @@ def score(rows: list[dict], cases: list[dict]) -> dict[str, tuple[int, int]]:
 
 
 def write_report(
-    rows: list[dict], cases: list[dict], model_id: str, usage: dict, seconds: float
+    rows: list[dict], cases: list[dict], model: str, usage: dict, seconds: float
 ) -> Path:
-    REPORTS_DIR.mkdir(exist_ok=True)
-    stamp = dt.datetime.now().strftime("%Y-%m-%d")
-    input_tokens, output_tokens = tokens(usage)
-    cost = cost_usd(model_id, input_tokens, output_tokens)
+    stamp = today_stamp()
+    spent = RunCost.of(model, usage, seconds)
     scores = score(rows, cases)
     repeat = max(row["attempt"] for row in rows)
     lines = [
         f"# Agent eval · {stamp}",
         "",
-        f"Model `{model_id}` · {len(cases)} cases × {repeat} · made-up world (D-30) · "
-        f"{seconds:.0f} s · {input_tokens:,} input + {output_tokens:,} output tokens "
-        f"≈ US$ {cost:.4f}",
+        f"Model `{model}` · {len(cases)} cases × {repeat} · made-up world (D-30) · " + spent.line(),
         "",
         "| Metric | Result | Target | |",
         "|---|---|---|---|",
@@ -293,22 +288,13 @@ def write_report(
             f"Information: the model left out the venue where they se clavaron in "
             f"{avoided_runs}/{len(history)} run(s); code keeps it out of low risk either way.",
         ]
-    path = report_path(REPORTS_DIR, stamp, "agent")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     summary = {
-        "model": model_id,
+        **spent.summary(),
         "repeat": repeat,
         "metrics": {m: {"passed": p, "runs": t} for m, (p, t) in scores.items()},
         "rows": rows,
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "cost_usd": round(cost, 6),
-        "seconds": round(seconds, 1),
     }
-    path.with_suffix(".json").write_text(
-        json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
-    return path
+    return save(REPORTS_DIR, "agent", stamp, lines, summary)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -319,9 +305,8 @@ def main(argv: list[str] | None = None) -> int:
     # Places is the made-up transport, but the client needs a key: a stand-in, never the real
     # one, so a real key from .env doesn't even reach the eval's requests (security review).
     os.environ["GOOGLE_PLACES_API_KEY"] = "eval-made-up-world"
-    model_id = os.environ.get("ADV_MODEL", DEFAULT_MODEL)
     rows, usage, seconds = run(max(1, args.repeat))
-    report = write_report(rows, load_json("cases.json")["cases"], model_id, usage, seconds)
+    report = write_report(rows, load_json("cases.json")["cases"], model_id(), usage, seconds)
     print_report(report.read_text(encoding="utf-8"))
     return 0
 

@@ -291,15 +291,10 @@ def test_never_more_admitted_than_the_limits_allow(gets_plans: list, messages: i
 def test_memory_never_lowers_a_risk_or_drops_a_signal(risk, result, hated, signals):
     from agent.memory import Memory, Visit, recall
     from agent.schemas import Risk
+    from tests.fakes import place_step
+    from tests.fakes import plan as plan_of
 
-    plan = Plan(
-        title="x",
-        risk=risk,
-        signals_for=signals,
-        signals_against=signals,
-        explanation="x",
-        steps=[Step(name="Bar", detail="x", cost="paid", place_id="ChIJ1")],
-    )
+    plan = plan_of(place_step("ChIJ1"), risk=risk, signals_for=signals, signals_against=signals)
     returned = Returned()
     returned.places["ChIJ1"] = Where("Bar", "Calle 1", City.PARANA, "Bar")
     memory = Memory(latest={("place", "ChIJ1"): Visit(result, tuple(dict.fromkeys(hated)))})
@@ -348,3 +343,29 @@ def test_a_weekday_in_the_request_is_that_weekday(name, today):
 
     day = day_in_request(f"el {name} a la tarde", dt.datetime.combine(today, dt.time(15, 0)))
     assert day is not None and WEEKDAYS[day.weekday()] == name.replace("é", "e").replace("á", "a")
+
+
+@given(st.text(max_size=60))
+def test_a_city_read_from_the_request_is_one_the_text_names(text):
+    from agent.request import cities_named, city_in_request
+
+    found = city_in_request(text)
+    assert found is None or found in cities_named(text)
+
+
+# Noise that can spell neither a cue ("en", "desde"...) nor a city: no e, n, a, p, r, s, t, f.
+noise = st.text(alphabet="bcdghjkmoquvwxyz ,.¡!", max_size=30)
+
+
+@given(
+    noise,
+    noise,
+    st.sampled_from(["desde", "somos de", "en", "salimos de"]),
+    st.sampled_from(["Paraná", "PARANA", "parana", "Santa Fe", "santa fe"]),
+)
+def test_the_city_said_inside_any_text_is_found(before, after, cue, city):
+    from agent.request import city_in_request
+
+    said = city_in_request(f"{before} {cue} {city} {after}")
+    assert said is not None
+    assert said.value == ("parana" if "ar" in city.lower() else "santa_fe")

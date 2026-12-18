@@ -15,6 +15,7 @@ import { ScreenTitle } from './ScreenTitle'
 
 /** Phones send with the button; computers with Enter (D-26). */
 function pointer(coarse: boolean) {
+  // jsdom has no matchMedia, and Composer only reads .matches: a partial fake is enough.
   window.matchMedia = vi.fn().mockReturnValue({ matches: coarse }) as unknown as typeof window.matchMedia
 }
 

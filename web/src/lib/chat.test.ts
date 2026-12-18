@@ -1,16 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Recommendation } from '../api/client'
+import { BLOCKED_STORAGE, memoryStorage as memory } from '../test/storage'
 import { type Entry, loadChat, localDay, saveChat } from './chat'
-
-function memory(initial: Record<string, string> = {}) {
-  const data: Record<string, string> = { ...initial }
-  return {
-    getItem: (key: string) => data[key] ?? null,
-    setItem: (key: string, value: string) => void (data[key] = value),
-    removeItem: (key: string) => void delete data[key],
-    data,
-  }
-}
 
 const answer = { kind: 'question', intro: 'x', question: '¿Quiénes?' } as Recommendation
 const entries: Entry[] = [
@@ -73,10 +64,7 @@ describe('localDay', () => {
 
 describe('loadChat with storage blocked (found in review)', () => {
   it('starts with no saved chat instead of breaking the app', () => {
-    const blocked = {
-      getItem: () => { throw new DOMException('denied', 'SecurityError') },
-      removeItem: () => { throw new DOMException('denied', 'SecurityError') },
-    }
+    const blocked = BLOCKED_STORAGE
     expect(loadChat(blocked, '2026-12-17')).toBeNull()
     const unreadable = { getItem: () => '{broken', removeItem: blocked.removeItem }
     expect(loadChat(unreadable, '2026-12-17')).toBeNull()

@@ -2,9 +2,9 @@
  * "¿Cómo les fue?" (D-28): which outing to ask about, and the screen's labels. The result and
  * the map of aspects go to the API; the agent reads them before the next recommendation.
  */
-import type { Aspect, Feeling, HistoryEntry } from '../api/client'
+import type { Aspect, Feeling, HistoryEntry, Result } from '../api/client'
 
-export type Result = 'great' | 'ok' | 'bad'
+export type { Result }
 
 export const RESULTS: { value: Result; label: string }[] = [
   { value: 'great', label: 'Salió bárbaro' },

@@ -6,8 +6,7 @@ import typing
 
 import httpx
 import pytest
-from langchain.messages import AIMessage, ToolCall
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain.messages import AIMessage
 from pydantic import BaseModel
 
 from agent import places
@@ -16,65 +15,20 @@ from agent.guards import MAX_REQUEST_CHARS
 from agent.schemas import Kind, Plan, Profile, Recommendation, Step
 from agent.tools import MAX_DAYS, MAX_EVENTS, Returned, Where, make_tools, query_events
 from ingestion import store
-from ingestion.dates import LOCAL_TZ
-from ingestion.models import City, Cost, Event
-
-NOW = dt.datetime(2026, 12, 17, 15, 0, tzinfo=LOCAL_TZ)  # a Thursday afternoon
-SATURDAY = dt.date(2026, 12, 19)
-
-
-class FakeModel(GenericFakeChatModel):
-    """The official fake chat model, able to take tools (create_agent binds them)."""
-
-    def bind_tools(self, tools, **kwargs):
-        return self
-
-
-def tools_by_name(*args, **kwargs) -> dict:
-    """make_tools(...) by tool name, so a test doesn't depend on the tools' order."""
-    return {tool.name: tool for tool in make_tools(*args, **kwargs)}
-
-
-def scripted(*messages: AIMessage) -> FakeModel:
-    return FakeModel(messages=iter(messages))
-
-
-def call(name: str, args: dict, n: int = 1) -> AIMessage:
-    return AIMessage(content="", tool_calls=[ToolCall(name=name, args=args, id=f"call_{n}")])
-
-
-def answer(rec: Recommendation, n: int = 9) -> AIMessage:
-    """The model's final turn: the Recommendation as a structured-output tool call."""
-    return call("Recommendation", json.loads(rec.model_dump_json()), n)
-
-
-def event(title: str, day: dt.date, **changes) -> Event:
-    data = dict(
-        title=title,
-        start_date=day,
-        start_time=dt.time(18, 0),
-        venue="Parque Urquiza",
-        cost=Cost.FREE,
-        kid_friendly=True,
-        source_url="https://www.parana.gob.ar/landingsagenda/x",
-    )
-    data.update(changes)
-    return Event(**data)
-
-
-@pytest.fixture
-def db():
-    connection = store.connect(":memory:", across_threads=True)
-    seen = NOW - dt.timedelta(days=1)
-    store.save_events(
-        connection, [event("Títeres en el parque", SATURDAY)], "parana_municipal", "parana", seen
-    )
-    yield connection
-    connection.close()
-
-
-def titeres_id(db) -> str:
-    return db.execute("SELECT dedupe_key FROM events").fetchone()[0]
+from ingestion.models import City, Cost
+from tests.fakes import (
+    NOW,
+    PLACE,
+    SATURDAY,
+    answer,
+    call,
+    event,
+    on_topic,
+    places_client,
+    scripted,
+    titeres_id,
+    tools_by_name,
+)
 
 
 def plan_with(step: Step) -> Plan:
@@ -86,10 +40,6 @@ def plan_with(step: Step) -> Plan:
         explanation="Corto y para chicos.",
         steps=[step],
     )
-
-
-def on_topic(text: str) -> bool:
-    return True
 
 
 # --- The agent run -------------------------------------------------------------------------
@@ -270,36 +220,6 @@ def test_search_events_records_what_it_returned(db) -> None:
 
 
 # --- Google Places -------------------------------------------------------------------------
-
-PLACE = {
-    "id": "ChIJ123",
-    "displayName": {"text": "Heladería Costanera"},
-    "formattedAddress": "Av. Laurencena 100, Paraná",
-    "location": {"latitude": -31.7280, "longitude": -60.5300},
-    "googleMapsUri": "https://maps.google.com/?cid=1",
-    "rating": 4.6,
-    "userRatingCount": 812,
-    "priceLevel": "PRICE_LEVEL_INEXPENSIVE",
-    "goodForChildren": True,
-    "regularOpeningHours": {"weekdayDescriptions": ["sábado: 14:00–1:00"]},
-    "reviews": [
-        {
-            "rating": 5,
-            "relativePublishTimeDescription": "hace un mes",
-            "text": {"text": "Ideal con chicos. " * 40},
-            "authorAttribution": {"displayName": "Ana"},
-        }
-    ],
-}
-
-
-def places_client(status: int = 200, seen: list | None = None) -> httpx.Client:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if seen is not None:
-            seen.append(request)
-        return httpx.Response(status, json={"places": [PLACE]})
-
-    return httpx.Client(transport=httpx.MockTransport(handler))
 
 
 def test_places_asks_for_the_d22_fields_near_the_city(monkeypatch) -> None:

@@ -35,5 +35,7 @@ describe('embedUrl', () => {
     expect(embedUrl(plan([event]), undefined)).toBeNull()
     expect(embedUrl(plan([nowhere]), 'KEY')).toBeNull()
     expect(stopOf(nowhere)).toBeNull()
+    // A city alone would pin the city center: not a stop (stage 6 audit: one rule with the link).
+    expect(stopOf({ ...nowhere, city: 'parana' })).toBeNull()
   })
 })

@@ -170,22 +170,34 @@ def stream_recommendation(
     yield "answer", keep_backed_plans(answer, returned, memory)
 
 
-def backed_by_history(connection: sqlite3.Connection, history: list[dict]) -> Returned:
-    """Events cited in the session's earlier answers count as returned, read again from our
-    database: a follow-up like "el mismo plan sin la merienda" may reuse them. Places don't:
-    nothing from Google is stored (D-06), so the model must search them again."""
-    returned = Returned()
-    for message in history:
+def earlier_answers(messages: list[dict]) -> list[Recommendation]:
+    """The assistant's answers stored in a chat, oldest first; one that doesn't parse (an
+    older format) is skipped. Used by the agent and the API alike (stage 6 audit)."""
+    answers = []
+    for message in messages:
         if message["role"] != "assistant":
             continue
         try:
-            earlier = Recommendation.model_validate_json(message["content"])
+            answers.append(Recommendation.model_validate_json(message["content"]))
         except ValueError:
             continue
-        for step in (s for plan in earlier.plans for s in plan.steps if s.event_id):
-            event = store.find_event(connection, step.event_id)
-            if event is not None:
-                returned.events[step.event_id] = event_where(event)
+    return answers
+
+
+def backed_by_history(connection: sqlite3.Connection, history: list[dict]) -> Returned:
+    """Events cited in the session's earlier answers count as returned, read again from our
+    database in one query: a follow-up like "el mismo plan sin la merienda" may reuse them.
+    Places don't: nothing from Google is stored (D-06), so the model must search them again."""
+    cited = [
+        step.event_id
+        for earlier in earlier_answers(history)
+        for plan in earlier.plans
+        for step in plan.steps
+        if step.event_id
+    ]
+    returned = Returned()
+    for event_id, event in store.find_events_by_id(connection, cited).items():
+        returned.events[event_id] = event_where(event)
     return returned
 
 
@@ -269,11 +281,8 @@ def _place(plan: Plan, returned: Returned, origin: City) -> Plan:
 
 
 def _is_about_the_tunnel(signal: str) -> bool:
-    text = signal.lower()
-    return any(
-        phrase in text
-        for phrase in ("túnel", "tunel", "cruzar a santa fe", "cruzar a paraná", "cruzar a parana")
-    )
+    text = store.normalize(signal)  # no accents or case: "Túnel" and "tunel" alike
+    return any(phrase in text for phrase in ("tunel", "cruzar a santa fe", "cruzar a parana"))
 
 
 def _is_backed(plan: Plan, returned: Returned) -> bool:

@@ -30,9 +30,12 @@ export const FEELINGS: { value: Feeling; label: string; face: string }[] = [
   { value: 'hated', label: 'Lo odié', face: '😠' },
 ]
 
-/** The day an outing happened: its plan's day, else the day it was chosen. */
+/**
+ * The day an outing happened: its plan's day if it is a real date (the model writes it), else
+ * the day it was chosen (found in review: "sábado" never counted as past).
+ */
 function outingDay(outing: HistoryEntry): string {
-  return outing.day ?? outing.chosen_at.slice(0, 10)
+  return outing.day && /^\d{4}-\d{2}-\d{2}$/.test(outing.day) ? outing.day : outing.chosen_at.slice(0, 10)
 }
 
 /** The newest outing whose day has passed with no result logged, or null. */
@@ -44,7 +47,8 @@ export function pendingOuting(history: HistoryEntry[], today: string): HistoryEn
 export function parseSpend(text: string): number | null | undefined {
   const trimmed = text.trim()
   if (!trimmed) return null
-  if (!/^\$?\s*\d[\d.]*$/.test(trimmed)) return undefined
+  // Dots only as thousands separators: "12.50" isn't $1250 (found in review).
+  if (!/^\$?\s*(\d{1,3}(\.\d{3})+|\d+)$/.test(trimmed)) return undefined
   const pesos = Number(trimmed.replace(/[^\d]/g, ''))
   return Number.isSafeInteger(pesos) && pesos <= 10_000_000 ? pesos : undefined
 }

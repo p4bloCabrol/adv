@@ -383,3 +383,24 @@ def test_the_latest_visit_is_the_one_whose_day_came_last(db) -> None:
     [kept] = remember(db, [plan(place())], heladeria())
     assert kept.risk == Risk.LOW
     assert kept.signals_for == ["La última vez les fue bárbaro en Heladería Costanera"]
+
+
+def test_a_plan_day_that_is_not_a_date_falls_back_to_the_day_it_was_chosen(db) -> None:
+    """Found in review: the model writes profile.day; "sábado" sorted above every date."""
+    store.save_outing(db, "words", DEVICE, "s", "sábado", "x", [place_step()], "2026-11-01T10:00")
+    store.save_outing(
+        db, "dated", DEVICE, "s", "2026-12-14", "x", [place_step()], "2026-12-12T10:00"
+    )
+    store.save_result(db, "words", "bad", {}, None, "2026-11-02T10:00")
+    store.save_result(db, "dated", "great", {}, None, "2026-12-15T10:00")
+    [kept] = remember(db, [plan(place())], heladeria())
+    assert kept.risk == Risk.LOW  # the dated outing is the latest
+    assert kept.signals_for == ["La última vez les fue bárbaro en Heladería Costanera"]
+
+
+def test_events_are_looked_up_in_one_query_and_missing_ones_skipped(db) -> None:
+    titeres = titeres_id(db)
+    found = store.find_events_by_id(db, [titeres, "gone", titeres])
+    assert list(found) == [titeres]
+    assert found[titeres]["venue"] == "Parque Urquiza"
+    assert store.find_events_by_id(db, []) == {}

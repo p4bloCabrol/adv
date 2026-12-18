@@ -403,13 +403,22 @@ def count_usage(
 
 def find_event(connection: sqlite3.Connection, event_id: str) -> dict | None:
     """One stored event by its event_id (the dedupe key), or None."""
-    row = connection.execute(
+    return find_events_by_id(connection, [event_id]).get(event_id)
+
+
+def find_events_by_id(connection: sqlite3.Connection, event_ids: list[str]) -> dict[str, dict]:
+    """Stored events by event_id, in one query; IDs not found are left out."""
+    ids = list(dict.fromkeys(event_ids))
+    if not ids:
+        return {}
+    params = {f"id{n}": event_id for n, event_id in enumerate(ids)}
+    rows = connection.execute(
         "SELECT dedupe_key AS event_id, city, title, venue, address, cost, price_text "
         "FROM events "
-        "WHERE dedupe_key = :id",
-        {"id": event_id},
-    ).fetchone()
-    return dict(row) if row else None
+        f"WHERE dedupe_key IN ({', '.join(':' + name for name in params)})",
+        params,
+    )
+    return {row["event_id"]: dict(row) for row in rows}
 
 
 def save_outing(

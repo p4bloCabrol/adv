@@ -27,6 +27,10 @@ describe('pendingOuting', () => {
     expect(pendingOuting(history, '2026-12-18')?.id).toBe('pending')
   })
 
+  it('uses the day it was chosen when the plan day is not a date (found in review)', () => {
+    expect(pendingOuting([outing('words', 'sábado', false, '2026-12-17T21:00:00')], '2026-12-18')?.id).toBe('words')
+  })
+
   it('uses the day it was chosen when the plan had no day, and asks nothing when all is logged', () => {
     expect(pendingOuting([outing('undated', null, false, '2026-12-17T21:00:00')], '2026-12-18')?.id).toBe('undated')
     expect(pendingOuting([outing('undated', null, false, '2026-12-18T09:00:00')], '2026-12-18')).toBeNull()
@@ -46,6 +50,9 @@ describe('parseSpend', () => {
     expect(parseSpend('-50')).toBeUndefined()
     expect(parseSpend('5,50')).toBeUndefined()
     expect(parseSpend('.')).toBeUndefined() // no digits is not $0 (found in review)
+    expect(parseSpend('12.50')).toBeUndefined() // not $1250 (found in review)
+    expect(parseSpend('1.2.3')).toBeUndefined()
+    expect(parseSpend('$ 1.234.567')).toBe(1234567)
     expect(parseSpend('$ ...')).toBeUndefined()
     expect(parseSpend('$ 20.000.000')).toBeUndefined()
   })

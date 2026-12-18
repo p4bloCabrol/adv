@@ -42,6 +42,7 @@
 
 /* Chat */
 .chat {
+  outline: none; /* focused by code when a screen closes */
   flex: 1;
   display: flex;
   flex-direction: column;

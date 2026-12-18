@@ -8,6 +8,7 @@ the model forgets to check.
 
 from __future__ import annotations
 
+import datetime as dt
 import sqlite3
 from dataclasses import dataclass, field
 
@@ -75,8 +76,19 @@ class Memory:
         memory = cls()
         by_day = sorted(
             history,
-            key=lambda outing: (outing["day"] or outing["chosen_at"][:10], outing["chosen_at"]),
+            key=lambda outing: (_outing_day(outing), outing["chosen_at"]),
             reverse=True,
+        )
+        # Every event of the log in one query, not one per step (found in review).
+        events = store.find_events_by_id(
+            connection,
+            [
+                step["event_id"]
+                for outing in history
+                if outing.get("result")
+                for step in outing["steps"]
+                if step["event_id"]
+            ],
         )
         for outing in by_day:
             logged = outing.get("result")
@@ -93,7 +105,7 @@ class Memory:
             )
             steps = []
             for step in outing["steps"]:
-                event = store.find_event(connection, step["event_id"]) if step["event_id"] else None
+                event = events.get(step["event_id"]) if step["event_id"] else None
                 where = event_where(event) if event else None
                 key = venue_key(step["place_id"], where, step["event_id"])
                 if key is not None:
@@ -114,6 +126,15 @@ class Memory:
                     }
                 )
         return memory
+
+
+def _outing_day(outing: dict) -> str:
+    """The outing's day as YYYY-MM-DD: the plan's day if it is a real date (the model writes
+    it), else the day it was chosen (found in review: "sábado" sorted above every date)."""
+    try:
+        return dt.date.fromisoformat(outing["day"] or "").isoformat()
+    except ValueError:
+        return outing["chosen_at"][:10]
 
 
 def note(memory: Memory, key: VenueKey | None) -> str | None:

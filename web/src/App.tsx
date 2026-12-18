@@ -58,6 +58,9 @@ export default function App() {
   const [thanks, setThanks] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
+  const chatRef = useRef<HTMLElement>(null)
+  /** "¿Cómo les fue?" was showing: when it closes, focus goes back to the chat. */
+  const wasReporting = useRef(false)
   const nextId = useRef(Math.max(-1, ...(saved?.entries ?? []).map((e) => e.id)) + 1)
 
   useEffect(() => {
@@ -80,6 +83,12 @@ export default function App() {
       live = false
     }
   }, [deviceId])
+
+  useEffect(() => {
+    // Not the text box: on a phone that would open the keyboard (found in review).
+    if (wasReporting.current && !reporting) chatRef.current?.focus()
+    wasReporting.current = reporting
+  }, [reporting])
 
   function notNow() {
     dismissToday(storage(), localDay())
@@ -185,7 +194,7 @@ export default function App() {
       )}
       {/* The chat stays mounted while the confirmation shows, so going back keeps which plan
           was chosen (found testing: remounting let the same plan be saved twice). */}
-      <main className="chat" hidden={!!chosen || reporting}>
+      <main className="chat" hidden={!!chosen || reporting} ref={chatRef} tabIndex={-1}>
         {entries.length === 0 && (
           <Bubble>
             Contame cómo es la salida: quiénes van, qué día y desde dónde. Te armo hasta 3

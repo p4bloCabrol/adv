@@ -57,6 +57,15 @@ describe('¿Cómo les fue? in the app', () => {
     ])
     expect(screen.queryByRole('button', { name: 'Contar' })).toBeNull() // asked once
     expect(composer()).not.toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('main')) // focus back in the chat
+  })
+
+  it('"Volver" on the screen returns to the chat with focus there, still asking (found in review)', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Contar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Volver' }))
+    expect(document.activeElement).toBe(screen.getByRole('main'))
+    expect(screen.getByRole('button', { name: 'Contar' })).toBeTruthy()
   })
 
   it('"+" on the screen goes back to an empty chat (found in review)', async () => {

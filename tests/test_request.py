@@ -6,10 +6,16 @@ import pytest
 
 from agent.core import keep_backed_plans
 from agent.request import city_in_request, day_in_request
-from agent.schemas import Kind, Plan, Recommendation, Step
+from agent.schemas import Kind
 from agent.tools import Returned, Where
 from ingestion.models import City
-from tests.fakes import NOW  # Thursday 2026-12-17, 15:00
+from tests.fakes import (
+    NOW,  # Thursday 2026-12-17, 15:00
+    event_step,
+    place_step,
+    plan,
+)
+from tests.fakes import plans_answer as answer
 
 
 @pytest.mark.parametrize(
@@ -50,21 +56,6 @@ def test_the_one_day_the_request_names(text, day) -> None:
     assert day_in_request(text, NOW) == day
 
 
-def answer(*plans: Plan, **profile) -> Recommendation:
-    return Recommendation(kind="plans", intro="x", profile=profile, plans=list(plans))
-
-
-def plan(*steps: Step) -> Plan:
-    return Plan(
-        title="x",
-        risk="low",
-        signals_for=[],
-        signals_against=[],
-        explanation="x",
-        steps=list(steps),
-    )
-
-
 def returned() -> Returned:
     found = Returned()
     found.events["jazz"] = Where("Teatro", None, City.PARANA, "Jazz", prices=(12000,))
@@ -73,9 +64,9 @@ def returned() -> Returned:
     return found
 
 
-JAZZ = Step(name="x", detail="x", cost="paid", event_id="jazz")
-FERIA = Step(name="x", detail="x", cost="free", event_id="feria")
-CAFE = Step(name="x", detail="x", cost="paid", place_id="cafe")
+JAZZ = event_step("jazz", cost="paid")
+FERIA = event_step("feria")
+CAFE = place_step("cafe")
 
 
 def test_city_and_day_the_model_left_empty_come_from_the_request() -> None:
@@ -131,7 +122,7 @@ def test_a_plan_over_the_groups_budget_is_dropped() -> None:
 
 def test_free_drops_a_priced_event_even_if_the_model_called_it_free() -> None:
     """Found in review: the model's cost label alone let a $12.000 ticket pass as free."""
-    labeled_free = Step(name="x", detail="x", cost="free", event_id="jazz")
+    labeled_free = event_step("jazz", cost="free")
     kept = keep_backed_plans(answer(plan(labeled_free), plan(FERIA), budget_cap_ars=0), returned())
     assert [p.steps[0].event_id for p in kept.plans] == ["feria"]
 

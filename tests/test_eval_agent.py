@@ -4,7 +4,7 @@ import datetime as dt
 import json
 
 from agent.places import search_text
-from agent.schemas import Plan, Recommendation, Step
+from agent.schemas import Plan, Recommendation
 from evals.agent import (
     CONSTRAINTS,
     HISTORY,
@@ -21,6 +21,7 @@ from evals.agent import (
 )
 from ingestion import store
 from ingestion.models import City
+from tests.fakes import event_step, place_step, plan, plans_answer
 
 NOW = dt.datetime.fromisoformat("2026-12-17T15:00:00-03:00")
 
@@ -35,30 +36,9 @@ def event_id(events: dict, title: str) -> str:
     return next(i for i, e in events.items() if e["title"] == title)
 
 
-def plans(*plan_list: Plan, day: str = "2026-12-19", **profile) -> Recommendation:
-    return Recommendation(
-        kind="plans", intro="x", profile={"day": day, **profile}, plans=list(plan_list)
-    )
-
-
-def plan(*steps: Step, title: str = "Plan", risk: str = "low", **extra) -> Plan:
-    return Plan(
-        title=title,
-        risk=risk,
-        signals_for=[],
-        signals_against=[],
-        explanation="x",
-        steps=list(steps),
-        **extra,
-    )
-
-
-def event_step(event_id: str, city: str = "parana", cost: str = "free") -> Step:
-    return Step(name="x", detail="x", cost=cost, event_id=event_id, city=city)
-
-
-def place_step(place_id: str, city: str = "parana", cost: str = "paid") -> Step:
-    return Step(name="x", detail="x", cost=cost, place_id=place_id, city=city)
+def plans(*plan_list: Plan, **profile) -> Recommendation:
+    """Plans for Saturday, the day most cases ask for."""
+    return plans_answer(*plan_list, **{"day": "2026-12-19", **profile})
 
 
 # --- The world -----------------------------------------------------------------------------
@@ -235,3 +215,27 @@ def test_scores_count_only_the_runs_that_exercise_each_metric() -> None:
     assert scores[CONSTRAINTS] == (1, 2)
     assert scores[HISTORY] == (0, 0)
     json.dumps(scores)  # the report's JSON can hold it
+
+
+def test_the_report_has_every_metric_and_case_without_a_model(tmp_path, monkeypatch) -> None:
+    import evals.agent as agent_eval
+
+    monkeypatch.setattr(agent_eval, "REPORTS_DIR", tmp_path)
+    cases = [{"id": "q", "expect": {"kind": "question"}}, {"id": "p", "expect": {"kind": "plans"}}]
+    rows = [
+        {"case": "q", "attempt": 1, "kind": "question", "failures": {}, "avoided": None},
+        {
+            "case": "p",
+            "attempt": 1,
+            "kind": "plans",
+            "failures": {STEPS: ["2 plans | x"]},
+            "avoided": True,
+        },
+    ]
+    path = agent_eval.write_report(rows, cases, "claude-haiku-5-5", {}, 1.0)
+    text = path.read_text(encoding="utf-8")
+    assert "| Number of steps | 0/1 (0%) | 100% | FAIL |" in text
+    assert "2 plans / x" in text  # a "|" in a failure doesn't break the table
+    assert "left out the venue where they se clavaron in 1/1" in text
+    summary = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    assert summary["metrics"][STEPS] == {"passed": 0, "runs": 1} and summary["repeat"] == 1

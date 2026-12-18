@@ -14,7 +14,7 @@ from api.export_openapi import OPENAPI_PATH, schema_text
 from api.limits import PLANS_USED, TOO_MANY_MESSAGES, Limits
 from ingestion import store
 from ingestion.dates import LOCAL_TZ
-from tests.fakes import NOW, FakeModel, answer, call, titeres_id
+from tests.fakes import NOW, FakeModel, answer, call, plan, plans_answer, titeres_id
 
 SATURDAY = "2026-12-19"
 DEVICE = {"X-Device-Id": "device-aaaa-1111"}
@@ -67,25 +67,20 @@ def client(db, script, limits):
     main.app.dependency_overrides.clear()
 
 
-def plans_answer(db) -> Recommendation:
+def titeres_answer(db) -> Recommendation:
+    """The model's answer most tests here use: one plan, Títeres, on Saturday."""
     step = Step(name="Títeres", detail="Función", cost="free", event_id=titeres_id(db))
-    plan = Plan(
-        title="Títeres",
-        risk="low",
-        signals_for=["Gratis"],
-        signals_against=[],
-        explanation="Corto.",
-        steps=[step],
-    )
-    return Recommendation(
-        kind="plans", intro="Hay títeres.", profile={"day": SATURDAY}, plans=[plan]
+    return plans_answer(
+        plan(step, title="Títeres", signals_for=["Gratis"], explanation="Corto."),
+        intro="Hay títeres.",
+        day=SATURDAY,
     )
 
 
 def plans_turns(db) -> list[AIMessage]:
     return [
         call("search_events", {"date_from": SATURDAY, "date_to": SATURDAY}),
-        answer(plans_answer(db)),
+        answer(titeres_answer(db)),
     ]
 
 
@@ -272,8 +267,8 @@ def test_a_place_step_keeps_only_its_place_id(client, db, script) -> None:
         address="Av. Laurencena 100",
         city="parana",
     )
-    rec = plans_answer(db).model_copy(
-        update={"plans": [plans_answer(db).plans[0].model_copy(update={"steps": [place]})]}
+    rec = titeres_answer(db).model_copy(
+        update={"plans": [titeres_answer(db).plans[0].model_copy(update={"steps": [place]})]}
     )
     store.create_session(
         db, "11111111-1111-1111-1111-111111111111", "device-aaaa-1111", NOW.isoformat()
@@ -564,13 +559,13 @@ def test_stored_answers_keep_nothing_from_google_but_place_id(db) -> None:
         city="parana",
     )
     event = (
-        plans_answer(db)
+        titeres_answer(db)
         .plans[0]
         .steps[0]
         .model_copy(update={"venue": "Parque Urquiza", "city": "parana"})
     )
-    plan = plans_answer(db).plans[0].model_copy(update={"steps": [event, place]})
-    stored = for_storage(plans_answer(db).model_copy(update={"plans": [plan]}))
+    plan = titeres_answer(db).plans[0].model_copy(update={"steps": [event, place]})
+    stored = for_storage(titeres_answer(db).model_copy(update={"plans": [plan]}))
     kept_event, kept_place = stored.plans[0].steps
     assert kept_event == event  # our own data stays
     assert (kept_place.place_id, kept_place.cost) == ("ChIJ123", "paid")
@@ -584,7 +579,7 @@ def test_a_follow_up_may_reuse_an_event_from_the_earlier_answer(client, db, scri
     _, first = chat(client, "sábado, 2 adultos")
     limits_off = Limits(messages=0, plans=0, salt="test-salt")
     main.app.dependency_overrides[main.get_limits] = lambda: limits_off
-    script.turns.append([answer(plans_answer(db))])  # cites the event without searching again
+    script.turns.append([answer(titeres_answer(db))])  # cites the event without searching again
     _, second = chat(client, "el mismo plan", session_id=first[-1]["session_id"])
     rec = second[-1]["recommendation"]
     assert rec["kind"] == "plans"
@@ -628,10 +623,10 @@ def test_model_words_about_a_google_place_are_not_stored(db) -> None:
         signals_for=["Gunda tiene 4,4 estrellas"],
         signals_against=["Una reseña habla de una hora de fila"],
         explanation="Gunda es la mejor heladería del centro.",
-        steps=[plans_answer(db).plans[0].steps[0], place],
+        steps=[titeres_answer(db).plans[0].steps[0], place],
     )
-    only_events = plans_answer(db).plans[0]
-    answer = plans_answer(db).model_copy(
+    only_events = titeres_answer(db).plans[0]
+    answer = titeres_answer(db).model_copy(
         update={"intro": "Gunda abre temprano.", "plans": [with_place, only_events]}
     )
     stored = for_storage(answer)

@@ -25,6 +25,7 @@ from tests.fakes import (
     event,
     on_topic,
     places_client,
+    plan,
     scripted,
     titeres_id,
     tools_by_name,
@@ -32,13 +33,9 @@ from tests.fakes import (
 
 
 def plan_with(step: Step) -> Plan:
-    return Plan(
-        title="Títeres y helado",
-        risk="low",
-        signals_for=["Gratis"],
-        signals_against=[],
-        explanation="Corto y para chicos.",
-        steps=[step],
+    """The plan most tests here use: one step, "Títeres y helado"."""
+    return plan(
+        step, title="Títeres y helado", signals_for=["Gratis"], explanation="Corto y para chicos."
     )
 
 

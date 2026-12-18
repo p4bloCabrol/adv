@@ -15,6 +15,7 @@ Stage 7: agent evaluation (D-30).
   - a day the model left empty comes from the request ("el sábado", "hoy");
   - plans over the group's budget are dropped (agenda prices × people), and "gratis" drops paid steps;
   - free or short requests get free, one-step plans.
+- Found in the stage 7 audit (the whole repo against the current rules): code repeated in two or more places became one piece. That covers the test builders for plans and steps (`tests/fakes.py`), the model ID (`ingestion.extract.model_id`), the eval's source names and city lookup, and the parts every eval report shares (`evals/report.py`). Also a property test for reading the city from a request.
 
 ## [0.6.0] - 2026-12-18
 

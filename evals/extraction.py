@@ -16,16 +16,15 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import sys
 import time
 from pathlib import Path
 
 from langchain_core.callbacks import get_usage_metadata_callback
 
-from evals.report import cost_usd, print_report, report_path, tokens
+from evals.report import RunCost, print_report, save, today_stamp
 from ingestion.config import load_env
-from ingestion.extract import DEFAULT_MODEL, default_model, extract_page
+from ingestion.extract import default_model, extract_page, model_id
 from ingestion.models import City, Event
 from ingestion.safety import host_of, safe_events
 from ingestion.store import dedupe_key, hhmm, normalize
@@ -190,12 +189,10 @@ def evaluate(truth: dict, extracted: dict[str, list[Event]], cities: dict[str, s
 
 
 def write_report(
-    result: dict, model_id: str, usage: dict, seconds: float, captured: tuple[dt.date, dt.date]
+    result: dict, model: str, usage: dict, seconds: float, captured: tuple[dt.date, dt.date]
 ) -> Path:
-    REPORTS_DIR.mkdir(exist_ok=True)
-    stamp = dt.datetime.now().strftime("%Y-%m-%d")
-    input_tokens, output_tokens = tokens(usage)
-    cost = cost_usd(model_id, input_tokens, output_tokens)
+    stamp = today_stamp()
+    spent = RunCost.of(model, usage, seconds)
 
     def verdict(name: str) -> str:
         return "PASS" if result[name] >= TARGETS[name] else "FAIL"
@@ -215,10 +212,8 @@ def write_report(
         f"# Extraction eval · {stamp}",
         "",
         *warning,
-        f"Model `{model_id}` · {result['events_expected']} hand-labeled events · "
-        f"pages captured {captured[0].isoformat()} to {captured[1].isoformat()} · "
-        f"{seconds:.0f} s · "
-        f"{input_tokens:,} input + {output_tokens:,} output tokens ≈ US$ {cost:.4f}",
+        f"Model `{model}` · {result['events_expected']} hand-labeled events · "
+        f"pages captured {captured[0].isoformat()} to {captured[1].isoformat()} · " + spent.line(),
         "",
         "| Metric | Result | Target | |",
         "|---|---|---|---|",
@@ -259,18 +254,8 @@ def write_report(
         ]
         lines.append("")
 
-    path = report_path(REPORTS_DIR, stamp)
-    path.write_text("\n".join(lines), encoding="utf-8")
     summary = {k: v for k, v in result.items() if k not in ("rows", "invented", "repeated")}
-    summary.update(
-        model=model_id,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        cost_usd=round(cost, 6),
-        seconds=round(seconds, 1),
-    )
-    path.with_suffix(".json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    return path
+    return save(REPORTS_DIR, "extraction", stamp, lines, {**summary, **spent.summary()})
 
 
 def main() -> int:
@@ -278,7 +263,10 @@ def main() -> int:
     truth = json.loads((ROOT / "expected_events.json").read_text(encoding="utf-8"))
     index = json.loads((PAGES_DIR / "index.json").read_text(encoding="utf-8"))
     today = dt.date.fromisoformat(truth["today"])
-    model_id = os.environ.get("ADV_MODEL", DEFAULT_MODEL)
+    # Every page's city must be one we know before the first (paid) call, not halfway through.
+    unknown = [page["page"] for page in index if page["city"] not in set(City)]
+    if unknown:
+        raise SystemExit(f"pages/index.json: unknown city in {', '.join(unknown)}")
     model = default_model()
 
     extracted: dict[str, list[Event]] = {}
@@ -288,7 +276,7 @@ def main() -> int:
     with get_usage_metadata_callback() as usage:
         for page in index:
             text = (PAGES_DIR / f"{page['page']}.txt").read_text(encoding="utf-8")
-            city = City.SANTA_FE if page["city"] == "santa_fe" else City.PARANA
+            city = City(page["city"])
             found = extract_page(model, text, page["url"], city, captured_on(page, truth))
             if found is None:  # API or parse failure: not a model mistake, so not scored
                 failed_pages.append(page["page"])
@@ -304,7 +292,7 @@ def main() -> int:
     result["pages_failed"] = failed_pages
     result["events_rejected_by_safety"] = rejected_by_safety
     dates = sorted(captured_on(page, truth) for page in index) or [today]
-    report = write_report(result, model_id, usage.usage_metadata, seconds, (dates[0], dates[-1]))
+    report = write_report(result, model_id(), usage.usage_metadata, seconds, (dates[0], dates[-1]))
     print_report(report.read_text(encoding="utf-8"))
     return 0
 

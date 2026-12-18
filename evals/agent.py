@@ -316,8 +316,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repeat", type=int, default=1, help="runs per case (runs vary)")
     args = parser.parse_args(argv)
     load_env()
-    # Places is the made-up transport: the key is never sent anywhere, but the client needs one.
-    os.environ.setdefault("GOOGLE_PLACES_API_KEY", "eval-made-up-world")
+    # Places is the made-up transport, but the client needs a key: a stand-in, never the real
+    # one, so a real key from .env doesn't even reach the eval's requests (security review).
+    os.environ["GOOGLE_PLACES_API_KEY"] = "eval-made-up-world"
     model_id = os.environ.get("ADV_MODEL", DEFAULT_MODEL)
     rows, usage, seconds = run(max(1, args.repeat))
     report = write_report(rows, load_json("cases.json")["cases"], model_id, usage, seconds)

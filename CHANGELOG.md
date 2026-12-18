@@ -2,9 +2,9 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/) as described in [D-11](docs/decisions/D-11-branches-and-semver.md): `0.N.0` closes stage N, and `1.0.0` is the published demo.
 
-## [Unreleased]
+## [0.7.0] - 2026-12-18
 
-Stage 7: agent evaluation (D-30).
+Stage 7: agent evaluation (D-30). The agent is measured with the real model against the plan's targets, and what that found is fixed in code. Includes the stage-close audit.
 
 ### Added
 - `uv run python -m evals.agent`: 14 requests to the real model in a fixed, made-up world (agenda and venues written by hand; nothing from Google), checked in code against the plan's targets, with a dated report. Latest: every metric at 100%, 42 of 42 runs with `--repeat 3`, about US$ 0.09.

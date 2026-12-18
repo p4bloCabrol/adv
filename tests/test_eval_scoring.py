@@ -2,7 +2,8 @@
 
 import datetime as dt
 
-from evals.extraction import evaluate, report_path
+from evals.extraction import evaluate
+from evals.report import report_path
 from ingestion.models import Cost, Event
 
 
@@ -100,6 +101,7 @@ def test_report_path_never_overwrites(tmp_path) -> None:
     first.write_text("x")
     second = report_path(tmp_path, "2026-12-15")
     assert second.name == "extraction-2026-12-15-run2.md"
+    assert report_path(tmp_path, "2026-12-15", "agent").name == "agent-2026-12-15.md"
 
 
 def test_an_event_returned_twice_is_reported_apart_from_wrong_merges() -> None:
@@ -229,7 +231,7 @@ def test_the_report_prints_on_a_cp1252_stream() -> None:
     # Found with real data: printing "≈" to a redirected stdout on Windows crashed the eval.
     import io
 
-    from evals.extraction import print_report
+    from evals.report import print_report
 
     raw = io.BytesIO()
     stream = io.TextIOWrapper(raw, encoding="cp1252")

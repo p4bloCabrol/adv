@@ -23,6 +23,7 @@ from pathlib import Path
 
 from langchain_core.callbacks import get_usage_metadata_callback
 
+from evals.report import cost_usd, print_report, report_path, tokens
 from ingestion.config import load_env
 from ingestion.extract import DEFAULT_MODEL, default_model, extract_page
 from ingestion.models import City, Event
@@ -34,8 +35,6 @@ PAGES_DIR = ROOT / "pages"
 REPORTS_DIR = ROOT / "reports"
 TARGETS = {"date_time": 0.90, "cost": 0.85, "where": 0.90}
 MIN_SHORT_VENUE_WORDS = 3
-# USD per million tokens (input, output), from Anthropic's pricing; used only for the report.
-PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00)}
 
 
 def as_comparable(event: Event, city: str) -> dict:
@@ -190,25 +189,13 @@ def evaluate(truth: dict, extracted: dict[str, list[Event]], cities: dict[str, s
     }
 
 
-def report_path(folder: Path, stamp: str) -> Path:
-    """extraction-<date>.md, then -run2, -run3... on the same day: never overwrite a report."""
-    path = folder / f"extraction-{stamp}.md"
-    run = 2
-    while path.exists():
-        path = folder / f"extraction-{stamp}-run{run}.md"
-        run += 1
-    return path
-
-
 def write_report(
     result: dict, model_id: str, usage: dict, seconds: float, captured: tuple[dt.date, dt.date]
 ) -> Path:
     REPORTS_DIR.mkdir(exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y-%m-%d")
-    input_tokens = sum(u.get("input_tokens", 0) for u in usage.values())
-    output_tokens = sum(u.get("output_tokens", 0) for u in usage.values())
-    price_in, price_out = PRICES.get(model_id, (0.0, 0.0))
-    cost_usd = input_tokens / 1e6 * price_in + output_tokens / 1e6 * price_out
+    input_tokens, output_tokens = tokens(usage)
+    cost = cost_usd(model_id, input_tokens, output_tokens)
 
     def verdict(name: str) -> str:
         return "PASS" if result[name] >= TARGETS[name] else "FAIL"
@@ -231,7 +218,7 @@ def write_report(
         f"Model `{model_id}` · {result['events_expected']} hand-labeled events · "
         f"pages captured {captured[0].isoformat()} to {captured[1].isoformat()} · "
         f"{seconds:.0f} s · "
-        f"{input_tokens:,} input + {output_tokens:,} output tokens ≈ US$ {cost_usd:.4f}",
+        f"{input_tokens:,} input + {output_tokens:,} output tokens ≈ US$ {cost:.4f}",
         "",
         "| Metric | Result | Target | |",
         "|---|---|---|---|",
@@ -279,7 +266,7 @@ def write_report(
         model=model_id,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
-        cost_usd=round(cost_usd, 6),
+        cost_usd=round(cost, 6),
         seconds=round(seconds, 1),
     )
     path.with_suffix(".json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
@@ -325,14 +312,6 @@ def main() -> int:
 def captured_on(page: dict, truth: dict) -> dt.date:
     """The day a page was saved: the model reads it as "today" to resolve years (D-14)."""
     return dt.date.fromisoformat(page.get("captured", truth["today"]))
-
-
-def print_report(text: str, stream=None) -> None:
-    """Print in UTF-8: Windows consoles and pipes default to cp1252, which has no "≈"."""
-    stream = stream or sys.stdout
-    if hasattr(stream, "reconfigure"):
-        stream.reconfigure(encoding="utf-8")
-    print(text, file=stream)
 
 
 if __name__ == "__main__":

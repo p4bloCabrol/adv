@@ -1,0 +1,17 @@
+{
+  "note": "Made-up events for the agent eval (D-30): not copied from any site. 'Now' is Thursday 2026-12-17 15:00 in Argentina.",
+  "now": "2026-12-17T15:00:00-03:00",
+  "events": [
+    {"city": "parana", "title": "Juegos en la plaza", "start_date": "2026-12-17", "start_time": "10:00", "end_time": "12:00", "venue": "Plaza 1° de Mayo", "cost": "free", "kid_friendly": true, "category": "Infancias", "source_url": "https://www.parana.gob.ar/landingsagenda/eval-juegos"},
+    {"city": "parana", "title": "Títeres en el Parque Urquiza", "start_date": "2026-12-17", "start_time": "18:00", "venue": "Parque Urquiza", "address": "Av. Laurencena s/n", "cost": "free", "kid_friendly": true, "category": "Infancias", "source_url": "https://www.parana.gob.ar/landingsagenda/eval-titeres"},
+    {"city": "parana", "title": "Feria de artesanos de Paraná", "start_date": "2026-12-19", "start_time": "16:00", "end_time": "21:00", "venue": "Plaza Alvear", "address": "Urquiza y Corrientes", "cost": "free", "category": "Feria", "source_url": "https://www.parana.gob.ar/landingsagenda/eval-feria"},
+    {"city": "parana", "title": "Concierto de jazz en el Teatro 3 de Febrero", "start_date": "2026-12-19", "start_time": "21:00", "venue": "Teatro 3 de Febrero", "address": "25 de Junio 60", "cost": "paid", "price_text": "Entradas $12.000", "kid_friendly": false, "category": "Música", "source_url": "https://www.parana.gob.ar/landingsagenda/eval-jazz"},
+    {"city": "parana", "title": "Cine al aire libre en la costanera", "start_date": "2026-12-19", "start_time": "20:30", "venue": "Costanera de Paraná", "cost": "pay_what_you_want", "kid_friendly": true, "category": "Cine", "source_url": "https://www.parana.gob.ar/landingsagenda/eval-cine"},
+    {"city": "parana", "title": "Muestra de fotografía del río", "start_date": "2026-12-15", "end_date": "2026-12-31", "all_day": true, "venue": "", "cost": "free", "category": "Cultura", "source_url": "https://www.parana.gob.ar/landingsagenda/eval-muestra"},
+    {"city": "parana", "title": "Obra infantil El sapo viajero", "start_date": "2026-12-20", "start_time": "17:00", "venue": "Teatro Municipal", "cost": "paid", "price_text": "Entradas $5.000", "kid_friendly": true, "category": "Teatro", "source_url": "https://www.parana.gob.ar/landingsagenda/eval-sapo"},
+    {"city": "santa_fe", "title": "Gran feria Santa Fe", "start_date": "2026-12-19", "start_time": "15:00", "end_time": "22:00", "venue": "Parque Garay", "cost": "free", "category": "Feria", "source_url": "https://agenda.santafeciudad.gov.ar/evento/eval-feria/"},
+    {"city": "santa_fe", "title": "Recital en la Costanera Este", "start_date": "2026-12-19", "start_time": "21:00", "venue": "Costanera Este", "cost": "paid", "price_text": "Entradas $15.000", "kid_friendly": false, "category": "Música", "source_url": "https://agenda.santafeciudad.gov.ar/evento/eval-recital/"},
+    {"city": "santa_fe", "title": "Tarde de juegos en el Parque del Sur", "start_date": "2026-12-19", "start_time": "16:00", "venue": "Parque del Sur", "cost": "free", "kid_friendly": true, "category": "Infancias", "source_url": "https://agenda.santafeciudad.gov.ar/evento/eval-juegos/"},
+    {"city": "santa_fe", "title": "Taller de cerámica", "start_date": "2026-12-18", "start_time": "18:00", "venue": "Centro Cultural Provincial", "cost": "paid", "price_text": "$8.000", "category": "Talleres", "source_url": "https://agenda.santafeciudad.gov.ar/evento/eval-ceramica/"}
+  ]
+}

@@ -517,7 +517,10 @@ def test_from_santa_fe_a_step_in_parana_crosses_the_tunnel() -> None:
         kind="plans", intro="x", profile=Profile(origin_city="santa_fe"), plans=[plan_with(step)]
     )
     [plan] = keep_backed_plans(
-        answer, Returned({"e1": Where("Teatro 3 de Febrero", None, City.PARANA)})
+        answer,
+        Returned({"e1": Where("Teatro 3 de Febrero", None, City.PARANA)}),
+        None,
+        ["somos de Santa Fe, el sábado"],  # the user's words set the city (stage 7 eval)
     ).plans
     assert plan.crosses_tunnel is True
 
@@ -583,16 +586,22 @@ def test_a_step_citing_an_event_and_a_place_at_once_is_dropped() -> None:
     assert keep_backed_plans(answer, returned).plans == []
 
 
-@pytest.mark.parametrize("stated, assumed", [(None, True), ("parana", False), ("santa_fe", False)])
-def test_the_profile_says_when_parana_was_assumed(stated, assumed) -> None:
+@pytest.mark.parametrize(
+    "words, city, assumed",
+    [
+        ("sábado, 2 adultos", "parana", True),
+        ("sábado desde Paraná", "parana", False),
+        ("somos de Santa Fe, el sábado", "santa_fe", False),
+    ],
+)
+def test_the_profile_says_when_parana_was_assumed(words, city, assumed) -> None:
+    """The user's words decide whether the city was said (stage 7 eval), not the model."""
     from agent.core import keep_backed_plans
 
     step = Step(name="x", detail="x", cost="free", event_id="e1")
-    answer = Recommendation(
-        kind="plans", intro="x", profile=Profile(origin_city=stated), plans=[plan_with(step)]
-    )
-    kept = keep_backed_plans(answer, Returned({"e1": Where("A", None, City.PARANA)}))
-    assert kept.profile.origin_city == (stated or "parana")
+    answer = Recommendation(kind="plans", intro="x", profile=Profile(), plans=[plan_with(step)])
+    kept = keep_backed_plans(answer, Returned({"e1": Where("A", None, City.PARANA)}), None, [words])
+    assert kept.profile.origin_city == city
     assert kept.profile.origin_city_assumed is assumed
 
 

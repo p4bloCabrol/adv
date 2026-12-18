@@ -35,6 +35,7 @@
 - `uv run uvicorn api.main:app --reload`: the API on http://127.0.0.1:8000, docs at `/docs` (real model and Places when chatting).
 - `uv run python -m api.export_openapi`: rewrites `docs/api/openapi.json` after any API change (a test checks it).
 - `uv run python -m evals.extraction`: extraction eval with the real model (costs money: run by hand).
+- `uv run python -m evals.agent`: agent eval with the real model in a made-up world (D-30): about US$ 0.03 a run; `--repeat 3` to see how much it varies. Run by hand.
 - Never run `mutmut` locally: it needs `fork()` and hangs Windows. It runs on GitHub Actions: add the label `mutation` to a PR, or run the `mutation` workflow by hand.
 - Python packages live at the repo root (no `src/`), so the plan's `python -m ingestion.run`-style commands work as written.
 

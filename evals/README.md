@@ -29,4 +29,20 @@ Each lesson changed the code, the prompt, the labels or the scoring. Read these 
 
 ## Agent (stage 7)
 
-10–15 requests checked for schema validity, constraints, number of steps, asking when data is missing, use of history and off-topic requests (D-18). Command: `uv run python -m evals.agent`.
+```bash
+uv run python -m evals.agent              # each case once: about US$ 0.03
+uv run python -m evals.agent --repeat 3   # each case 3 times: runs vary
+```
+
+- The real model runs through `agent.core.recommend`, as in production, inside a fixed, made-up world (D-30). That world is a "now" of Thursday 2026-12-17 15:00, plus `agent_world/agenda.json` (made-up events) and `agent_world/places.json` (made-up venues in Google Places shape, served by a mock transport). Nothing comes from Google (D-06), so a change in the score is a change in the agent, not in the data.
+- `agent_world/cases.json`: 14 requests with expectations checked in code. They are the plan's metrics, off-topic and injected requests (D-18), the outing log (D-28), and two real cases seen in use. The checks are pure functions, tested without the model in `tests/test_eval_agent.py`.
+- Metrics, all at 100%: valid answer, respects the request (day, city, budget, no ended events, titles that name only the plan's cities), number of steps, asks when data is missing, off-topic, uses the outing log.
+- Each run writes `reports/agent-<date>.md` and `.json`, with every answer in the JSON.
+
+### What the agent eval taught us
+
+- **2026-12-18 · The model leaves the profile empty now and then.** For "Sábado a la tarde, 2 adultos, salimos desde Paraná" it returned no day and no city, and the app showed "Desde Paraná · cambiar" (Pablo had seen the same in use). Fix: code reads the city and the day from the user's own words (`agent/request.py`) when the model leaves them out.
+- **2026-12-18 · Asked to fill the city in, the model fills it in even when nobody said it.** After the prompt said "set origin_city when the request names it", it wrote Paraná for a request that named no city, so the app no longer offered to correct it. Fix: the city counts as said only if the user's words say where the group is ("desde", "somos de", "en"…, in this request or earlier ones in the chat), not just name it ("vamos a Santa Fe", "la costanera de Paraná"); otherwise it is Paraná, assumed (D-23). A prompt rule moves the error rather than removing it: the rule belongs in code.
+- **2026-12-18 · Budgets are for the group, and the model doesn't do the multiplication.** With "hasta $8.000 por persona" for 2, it set a $16.000 cap and still offered a $12.000 ticket each. Fix: code drops a plan whose agenda prices times the people going are over the cap, and with a cap of 0 ("gratis") any paid step.
+- **2026-12-18 · "Usually an activity plus food" beats "algo gratis y cortito".** The prompt's default pairing added paid snacks and two-step plans to a free, short request. Fix: the prompt makes free or short requests the exception (free activities, a one-step plan), and the budget rule above backs it.
+- **2026-12-18 · Three runs before calling it done.** After the fixes, one run passed everything, and `--repeat 3` passed 42 of 42, twice (before and after the review's changes).

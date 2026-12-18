@@ -52,3 +52,4 @@ One file per decision. The decision log in [plan.en.md](../plan.en.md) and [plan
 | [D-27](D-27-share-a-plan.md) | Share a plan: as text through the phone's share menu, then as an image | accepted |
 | [D-28](D-28-outing-memory.md) | Outing memory: the screen logs, the agent reads, code enforces | accepted |
 | [D-29](D-29-web-interaction-tests.md) | Web interaction tests: Testing Library on jsdom | accepted |
+| [D-30](D-30-agent-eval.md) | The agent eval runs the real model in a fixed, made-up world | accepted |

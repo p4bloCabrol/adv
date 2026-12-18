@@ -328,3 +328,23 @@ def test_an_outing_day_is_always_a_date_whatever_the_model_wrote(day, chosen):
         assert parsed == dt.date.fromisoformat(day or "")
     except ValueError:
         assert parsed == chosen  # not a date: the day the plan was chosen
+
+
+@given(st.text(max_size=60), dates_near_today)
+def test_a_day_read_from_the_request_is_never_in_the_past_nor_over_a_week_away(text, today):
+    from agent.request import day_in_request
+
+    now = dt.datetime.combine(today, dt.time(15, 0))
+    day = day_in_request(text, now)
+    assert day is None or today <= day <= today + dt.timedelta(days=7)
+
+
+@given(
+    st.sampled_from(["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]),
+    dates_near_today,
+)
+def test_a_weekday_in_the_request_is_that_weekday(name, today):
+    from agent.request import WEEKDAYS, day_in_request
+
+    day = day_in_request(f"el {name} a la tarde", dt.datetime.combine(today, dt.time(15, 0)))
+    assert day is not None and WEEKDAYS[day.weekday()] == name.replace("é", "e").replace("á", "a")

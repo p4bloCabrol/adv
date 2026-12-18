@@ -386,7 +386,8 @@ Cada decisión deja escrito por qué se eligió y cómo se sabe si fue un error.
   - Primero el texto, en su propio PR. Después la imagen, en otro: una tarjeta dibujada con canvas y compartida como archivo. La imagen muestra solo datos de la agenda; los pasos de Places apuntan al link de Maps.
   - Un link que muestre una tarjeta de vista previa al pegarlo necesita el sitio publicado y una página por plan, así que espera a la etapa 8.
 - **Descartado:** una librería para compartir (Web Share viene en el navegador); un link `wa.me` (solo WhatsApp).
-- **Se revisa si:** los planes tienen una página pública (etapa 8).
+- **Estado (18/12/2026): oculto hasta que la app esté publicada y tenga login.** Al probar la imagen vimos que las condiciones de Google prohíben sacar contenido de Places del servicio: no se puede volver a compartirlo, copiar nombres o direcciones de negocios, ni crear contenido basado en él (Maps Platform Terms 3.2.3(a) y (c)). Así que un texto o una imagen compartidos no pueden nombrar un lugar de Places, y hasta el título del modelo está escrito con datos de Places. El camino que permiten las condiciones es un link al plan en nuestra app, donde el contenido se muestra dentro del servicio; eso necesita el sitio publicado, planes guardados y login. El botón "Compartir" se saca de las pantallas y un test impide que vuelva. Su mecanismo para compartir y copiar queda (`shareOrCopy`, `copyFromBox` en `web/src/lib/share.ts`, y `ShareButton.tsx`) para entonces; el mensaje en sí hay que rehacerlo, porque el título del modelo puede nombrar un lugar de Places.
+- **Se revisa cuando:** la app esté publicada y tenga login.
 
 ### Pendiente de decidir
 - ~~Qué modelo usar para el agente y cuál para la extracción.~~ Decidido en D-17.

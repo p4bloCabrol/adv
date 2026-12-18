@@ -12,7 +12,7 @@ The installable web app (stage 5, D-02, D-26): React + Vite, plain CSS, built fr
 Commands (from `web/`):
 
 - `npm run dev -- --host`: the app on http://localhost:5173 and on the LAN, for the phone. `/api` goes to the local API (`uv run uvicorn api.main:app --reload`).
-- `npm run build`, `npm test`, `npm run lint`. Run the whole suite with `npm test`: on Windows, `npx vitest run <one file>` right after editing sometimes fails with "Cannot read properties of undefined (reading 'config')", while the full run passes (seen 2026-12-17).
+- `npm run build`, `npm test`, `npm run lint`. On Windows, right after editing, Vitest sometimes fails every file with "Cannot read properties of undefined (reading 'config')" before running any test: wait a few seconds and run it again (seen 2026-12-17 and 2026-12-18, with `npm test` and with one file).
 - `npm run types`: regenerate `src/api/schema.d.ts` after an API change (CI checks it).
 
 The map needs `VITE_GOOGLE_MAPS_EMBED_KEY` in the repo's `.env` (see `.env.example`).

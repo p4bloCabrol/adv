@@ -299,7 +299,7 @@
   color: var(--ink);
 }
 
-/* Share a plan (D-27): under the two main buttons; the text box spans the whole card */
+/* Share a plan (D-27): styles of the hidden ShareButton, kept for when it comes back */
 .tertiary {
   grid-column: 1 / -1;
   padding: 8px;

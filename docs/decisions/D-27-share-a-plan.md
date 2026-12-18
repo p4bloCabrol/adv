@@ -10,7 +10,8 @@
   - First the text, in its own PR. Then the image, in another one: a card drawn with canvas and shared as a file. The image shows agenda data only; Places steps point to the Maps link.
   - A link that shows a preview card when pasted needs the published site and a page per plan, so it waits for stage 8.
 - **Discarded:** a sharing library (Web Share is built into the browser); a `wa.me` link (WhatsApp only).
-- **Revisit if:** plans get a public page (stage 8).
+- **Status (2026-12-18): hidden until the app is published and has logins.** Testing the image showed that Google's terms forbid taking Places content out of the service: they bar resharing it, copying business names or addresses, and creating content based on it (Maps Platform Terms 3.2.3(a) and (c)). So a shared text or image can't name a Places venue, and even the model's title is written from Places data. The way the terms allow is a link to the plan in our app, where the content is shown inside the service; that needs the published site, saved plans and logins. The "Compartir" button is removed from the screens and a test keeps it out. Its share and copy mechanism stays (`shareOrCopy`, `copyFromBox` in `web/src/lib/share.ts`, and `ShareButton.tsx`) for then; the message itself must be redone, because the model's title can name a Places venue.
+- **Revisit when:** the app is published and has logins.
 
 ---
 Source: [plan.en.md](../plan.en.md) · Spanish: [plan.es.md](../plan.es.md), section D-27.

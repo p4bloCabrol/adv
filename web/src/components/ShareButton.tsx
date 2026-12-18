@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import type { Plan, Profile } from '../api/client'
 import { copyFromBox, shareOrCopy, shareText, type ShareResult } from '../lib/share'
 
-/** "Compartir": the share menu, or "Copiado", or the text to copy by hand (D-27). */
+/**
+ * Hidden for now (D-27): no screen uses it until the app is published and has logins. Its
+ * text names no Places venue, but the model's title can: rework it before showing it again.
+ *
+ * "Compartir": the share menu, or "Copiado", or the text to copy by hand.
+ */
 export function ShareButton({
   plan,
   profile,
